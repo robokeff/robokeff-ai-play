@@ -34,7 +34,7 @@ flutter pub get
 flutter test
 flutter run            # מכשיר Android מחובר
 ```
-דרוש Flutter 3.44 ומעלה ו־JDK 17.
+דרוש Flutter 3.44 ומעלה ו־JDK 21.
 
 **iOS:** החבילה `hand_landmarker` תומכת כרגע באנדרואיד בלבד. ל־iOS צריך גשר MediaPipe נפרד (ראו `GAPS.md`).
 
