@@ -17,7 +17,7 @@ perms = '''
 '''
 if 'android.permission.CAMERA' not in m:
     m = re.sub(r'(<manifest[^>]*>)', r'\1' + perms, m, count=1)
-m = re.sub(r'android:label="[^"]*"', 'android:label="Robokeff AI Play"', m, count=1)
+m = re.sub(r'android:label="[^"]*"', 'android:label="Aikeff"', m, count=1)
 if '<data android:scheme="https"' not in m:
     q = '''    <queries>
         <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent>
@@ -51,4 +51,10 @@ android {''', 1)
     s = s.replace('signingConfig = signingConfigs.getByName("debug")',
                   'signingConfig = if (keystorePropertiesFile.exists()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")', 1)
 g.write_text(s, encoding='utf-8')
+import shutil
+for d in ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']:
+    src = root / f'assets/icon/ic_launcher_{d}.png'
+    dst = root / f'android/app/src/main/res/mipmap-{d}/ic_launcher.png'
+    if src.exists() and dst.parent.exists():
+        shutil.copyfile(src, dst)
 print('android patched')

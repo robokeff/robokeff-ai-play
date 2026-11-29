@@ -20,6 +20,26 @@ class _ConnectScreenState extends State<ConnectScreen> {
   List<ScanResult> _found = [];
   bool _busy = false;
   String? _error;
+  String? _result;
+
+  // ignore: non_constant_identifier_names
+  (String, Future<void> Function()) _T(String label, Future<void> Function() f) => (label, f);
+
+  Future<void> _run(Future<void> Function() f) async {
+    setState(() {
+      _busy = true;
+      _result = null;
+    });
+    try {
+      await f();
+      _result ??= 'נשלח ✓';
+    } on PendingHardwareVerification catch (e) {
+      _result = e.what;
+    } catch (e) {
+      _result = 'שגיאה: $e';
+    }
+    if (mounted) setState(() => _busy = false);
+  }
   StreamSubscription<RobotStatus>? _sub;
 
   @override
@@ -130,14 +150,55 @@ class _ConnectScreenState extends State<ConnectScreen> {
             ),
             const SizedBox(height: 10),
             OutlinedButton(onPressed: () => app.m5.disconnect(), child: const Text('ניתוק')),
+            const SizedBox(height: 20),
+            const Text('בדיקות — הרימו את הרובוט, גלגלים באוויר', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+            if (!app.m5.motionEnabled)
+              const Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: Text('בדיקות מנועים זמינות אחרי הפעלת "תנועה פיזית" בלוח הניהול.', style: TextStyle(color: RK.orange)),
+              ),
+            const SizedBox(height: 10),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              _T('M1 קדימה 1ש', () => app.m5.testMotor(1, app.m5.config.speed)),
+              _T('M1 אחורה 1ש', () => app.m5.testMotor(1, -app.m5.config.speed)),
+              _T('M2 קדימה 1ש', () => app.m5.testMotor(2, app.m5.config.speed)),
+              _T('M2 אחורה 1ש', () => app.m5.testMotor(2, -app.m5.config.speed)),
+              _T('נסיעה קדימה', () => app.m5.drive(1)),
+              _T('פנייה ימינה', () => app.m5.turn(1)),
+              _T('פנייה שמאלה', () => app.m5.turn(-1)),
+              _T('LED ירוק', () => app.m5.setLight(0, 255, 0)),
+              _T('LED כבוי', () => app.m5.setLight(0, 0, 0)),
+              _T('צפצוף', () => app.m5.playSound(1047)),
+              _T('טקסט במסך', () => app.m5.showText('Aikeff')),
+              _T('מרחק', () async {
+                final v = await app.m5.readDistance();
+                _result = 'מרחק: ${v ?? 'לא התקבל'}';
+              }),
+              _T('הטיה X', () async {
+                final v = await app.m5.readTilt(0);
+                _result = 'הטיה X: ${v ?? 'לא התקבל'}';
+              }),
+            ].map((t) => OutlinedButton(onPressed: _busy ? null : () => _run(t.$2), child: Text(t.$1))).toList()),
+            const SizedBox(height: 10),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: RK.red, minimumSize: const Size.fromHeight(64)),
+              onPressed: () => _run(() => app.m5.stop()),
+              child: const Text('עצירה!', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+            ),
+            if (_result != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_result!, style: const TextStyle(fontSize: 16))),
+            const SizedBox(height: 10),
+            ExpansionTile(
+              title: const Text('יומן בקר'),
+              children: [for (final l in app.m5.log.reversed.take(40)) Align(alignment: AlignmentDirectional.centerStart, child: Text(l, style: const TextStyle(fontSize: 12)))],
+            ),
           ],
           const SizedBox(height: 20),
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(color: const Color(0xFF5C2A00), borderRadius: BorderRadius.circular(14)),
             child: const Text(
-              'החיבור והזיהוי פועלים. פקודות התנועה, האור והצליל ממתינות לאימות מול בקר אמיתי, ולכן הרובוט עוד לא יזוז. '
-              'בזמן בדיקות — הרימו את הרובוט כך שהגלגלים באוויר.',
+              'הפקודות נלקחו מקוד האתר "מתכנתים בכיף" ועוד לא נבדקו על בקר אמיתי. תנועה פיזית כבויה עד שמדליקים אותה בלוח הניהול. '
+              'בזמן בדיקות — הרימו את הרובוט כך שהגלגלים באוויר. כל פקודת תנועה נעצרת לבד בבקר אחרי עד 2 שניות.',
               style: TextStyle(fontSize: 14),
             ),
           ),

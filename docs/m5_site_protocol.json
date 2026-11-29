@@ -1,0 +1,1198 @@
+{
+  "site": {
+    "title": "רובוכיף מתכנתים בקלות",
+    "version": 410,
+    "commit": "edb6c5095f24d9901b2b2ee4e01a7685f18fc608"
+  },
+  "controller": [
+    "M5V662BMAIN",
+    "M5V652BDEBUG"
+  ],
+  "evidence": "Site source and source-derived TX examples. No physical controller capture. Null means unverified/unavailable, or no fixed frame for REPL operations. Each TX chunk is up to 20 bytes, with no padding, and offsets start at zero.",
+  "write": "withResponse if supported for ordinary writes; bulk prefers withoutResponse when supported; fallback to withoutResponse, then legacy writeValue",
+  "connection": {
+    "name_prefix": [
+      "M5",
+      "m5"
+    ],
+    "full_advertised_name": null,
+    "show_all_additional_prefixes": [
+      "E6",
+      "e6"
+    ],
+    "filter_by_service": false,
+    "service_is_optional_in_chooser": true,
+    "notifications_before_identity": true,
+    "after_identity": "The main editor uses connectionIndicator:false. It initializes Python when needed for execution.",
+    "source": "public/bluetooth-core.js:2–4,29–43,74–95; public/usb.js:54"
+  },
+  "frame_layout": {
+    "0": "0x86",
+    "1": "0xab",
+    "2": "20 bytes (0x14)",
+    "3": "category (0xe8)",
+    "4": "operation",
+    "5": "parameter",
+    "19": "0xcf",
+    "6–18": "13 zero bytes in these commands"
+  },
+  "setup_frames": [
+    {
+      "name": "Query firmware/mode before Python",
+      "hex": "86 ab 14 e8 81 00 00 00 00 00 00 00 00 00 00 00 00 00 00 cf",
+      "source": "public/bluetooth-core.js:109–115; public/m5-usb-core.js:22",
+      "reply": "ASCII version at offsets 8–10 and mode at 13–17 as parsed by the site."
+    },
+    {
+      "name": "Return to Python after mode query",
+      "hex": "86 ab 14 e8 87 00 00 00 00 00 00 00 00 00 00 00 00 00 00 cf",
+      "source": "public/bluetooth-core.js:116–123; public/m5-usb-core.js:22,258",
+      "reply": "Site waits for a sequence ending at the first CF. No opcode or payload validation in the frame matcher."
+    },
+    {
+      "name": "Switch to debug screen if mode is not DEBUG",
+      "hex": "86 ab 14 e8 90 00 00 00 00 00 00 00 00 00 00 00 00 00 00 cf",
+      "source": "public/bluetooth-core.js:118–123; public/m5-usb-core.js:22",
+      "reply": "Site waits for ASCII >>> followed by a space, waits 500 ms, then sends 87/00 again."
+    }
+  ],
+  "repl": {
+    "normal_entry": "After mode setup, TX 0d 03, wait 10 ms, TX 0d 02, wait 80 ms, TX 01, then wait for raw REPL prompt ending in >. In live mode, an already prepared REPL can be reused.",
+    "run": "ASCII source is passed to write in 256-byte slices; each write is split into chunks of up to 20 bytes and run pauses 10 ms after each slice. TX 04 starts execution.",
+    "stop": "After preparePython, TX 03 03, wait 100 ms, TX 02, wait 80 ms, TX 01 and await the raw REPL prompt. Then send the stop code chunks and TX 04. The site waits for a response starting with OK and containing 04 04 3e, then sends 02. That matcher is not a physical motor-stop test.",
+    "ack": "Execution acceptance starts with ASCII OK (4f 4b); separate completion delivers stdout/stderr. No ACK per library function or per ASCII chunk is implemented. Program file upload has a separate ACK check for a response ending 01 cf.",
+    "source": "public/bluetooth-core.js:108–142; public/m5-usb-core.js:305–321; public/controller-registry-core.js:30–36"
+  },
+  "pacing": {
+    "packet_delay_ms_inside_each_write": 8,
+    "software_write_timeout_ms": 5000,
+    "identity_reply_timeout_ms": 5000,
+    "gatt_step_timeout_ms": 8000,
+    "connection_timeout_ms": 10000,
+    "chooser_timeout_ms": 30000,
+    "regular_ble_exchange_timeout_floor_ms": 10000,
+    "live_completion_timeout_ms": 15000,
+    "timed_live_completion_override": "Unbounded in host code for tagged timed and encoder actions.",
+    "max_commands_per_second": null,
+    "source": "public/bluetooth-core.js:23,29–43,74–79; public/usb.js:234; public/controller-registry-core.js:30–36"
+  },
+  "motion": {
+    "single_motor_range": [
+      -100,
+      100
+    ],
+    "negative_encoding": "ASCII minus sign and decimal digits in Python; e.g. -30 -> 2d 33 30.",
+    "physical_polarity": "Verify actual direction and motor mounting. Logical pair commands use the configured motor mapping. A paired stop and controller-wide stop are distinct calls.",
+    "timed_live_host_steps": [
+      {
+        "type": "rpc",
+        "python": "import rcu\ntry:\n    import move\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: move. Run controller library diagnostics.\")\nmove.SetMotionSpeed(30)\n"
+      },
+      {
+        "type": "rpc",
+        "python": "import rcu\ntry:\n    import move\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: move. Run controller library diagnostics.\")\nmove.SetMotionRun(1)\n"
+      },
+      {
+        "type": "delay",
+        "seconds": 1
+      },
+      {
+        "type": "rpc",
+        "python": "import rcu\ntry:\n    import move\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: move. Run controller library diagnostics.\")\nmove.SetMotionStop()\n"
+      }
+    ],
+    "source": "public/m5-usb-core.js:125–137; public/host-commands.js:19–20; public/remote-studio-core.js:33–34"
+  },
+  "commands": [
+    {
+      "name": "M1 signed motor speed",
+      "params": {
+        "port": 1,
+        "speed": 30
+      },
+      "site_block": "Motor M1 runs at a speed of 30",
+      "python": "import rcu\ntry:\n    import motor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: motor. Run controller library diagnostics.\")\nmotor.SetMotor(1, 30)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 6d 6f 74 6f 72 0a 65 78 63 65 70 74 20",
+        "49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61 69",
+        "73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35 2d",
+        "52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e 67",
+        "20 6d 6f 64 75 6c 65 3a 20 6d 6f 74 6f 72 2e 20 52 75 6e 20",
+        "63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79 20 64",
+        "69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 6d 6f 74 6f 72 2e",
+        "53 65 74 4d 6f 74 6f 72 28 31 2c 20 33 30 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:125–137,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "M1 signed motor speed",
+      "params": {
+        "port": 1,
+        "speed": 50
+      },
+      "site_block": "Motor M1 runs at a speed of 50",
+      "python": "import rcu\ntry:\n    import motor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: motor. Run controller library diagnostics.\")\nmotor.SetMotor(1, 50)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 6d 6f 74 6f 72 0a 65 78 63 65 70 74 20",
+        "49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61 69",
+        "73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35 2d",
+        "52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e 67",
+        "20 6d 6f 64 75 6c 65 3a 20 6d 6f 74 6f 72 2e 20 52 75 6e 20",
+        "63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79 20 64",
+        "69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 6d 6f 74 6f 72 2e",
+        "53 65 74 4d 6f 74 6f 72 28 31 2c 20 35 30 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:125–137,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "M1 signed motor speed",
+      "params": {
+        "port": 1,
+        "speed": 100
+      },
+      "site_block": "Motor M1 runs at a speed of 100",
+      "python": "import rcu\ntry:\n    import motor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: motor. Run controller library diagnostics.\")\nmotor.SetMotor(1, 100)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 6d 6f 74 6f 72 0a 65 78 63 65 70 74 20",
+        "49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61 69",
+        "73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35 2d",
+        "52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e 67",
+        "20 6d 6f 64 75 6c 65 3a 20 6d 6f 74 6f 72 2e 20 52 75 6e 20",
+        "63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79 20 64",
+        "69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 6d 6f 74 6f 72 2e",
+        "53 65 74 4d 6f 74 6f 72 28 31 2c 20 31 30 30 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:125–137,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "M1 signed motor speed",
+      "params": {
+        "port": 1,
+        "speed": -30
+      },
+      "site_block": "Motor M1 runs at a speed of -30",
+      "python": "import rcu\ntry:\n    import motor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: motor. Run controller library diagnostics.\")\nmotor.SetMotor(1, -30)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 6d 6f 74 6f 72 0a 65 78 63 65 70 74 20",
+        "49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61 69",
+        "73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35 2d",
+        "52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e 67",
+        "20 6d 6f 64 75 6c 65 3a 20 6d 6f 74 6f 72 2e 20 52 75 6e 20",
+        "63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79 20 64",
+        "69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 6d 6f 74 6f 72 2e",
+        "53 65 74 4d 6f 74 6f 72 28 31 2c 20 2d 33 30 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:125–137,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "M1 signed motor speed",
+      "params": {
+        "port": 1,
+        "speed": -50
+      },
+      "site_block": "Motor M1 runs at a speed of -50",
+      "python": "import rcu\ntry:\n    import motor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: motor. Run controller library diagnostics.\")\nmotor.SetMotor(1, -50)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 6d 6f 74 6f 72 0a 65 78 63 65 70 74 20",
+        "49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61 69",
+        "73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35 2d",
+        "52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e 67",
+        "20 6d 6f 64 75 6c 65 3a 20 6d 6f 74 6f 72 2e 20 52 75 6e 20",
+        "63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79 20 64",
+        "69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 6d 6f 74 6f 72 2e",
+        "53 65 74 4d 6f 74 6f 72 28 31 2c 20 2d 35 30 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:125–137,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "M1 signed motor speed",
+      "params": {
+        "port": 1,
+        "speed": -100
+      },
+      "site_block": "Motor M1 runs at a speed of -100",
+      "python": "import rcu\ntry:\n    import motor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: motor. Run controller library diagnostics.\")\nmotor.SetMotor(1, -100)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 6d 6f 74 6f 72 0a 65 78 63 65 70 74 20",
+        "49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61 69",
+        "73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35 2d",
+        "52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e 67",
+        "20 6d 6f 64 75 6c 65 3a 20 6d 6f 74 6f 72 2e 20 52 75 6e 20",
+        "63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79 20 64",
+        "69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 6d 6f 74 6f 72 2e",
+        "53 65 74 4d 6f 74 6f 72 28 31 2c 20 2d 31 30 30 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:125–137,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "Stop M1",
+      "params": {
+        "port": 1
+      },
+      "site_block": "Stop motor M1",
+      "python": "import rcu\ntry:\n    import motor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: motor. Run controller library diagnostics.\")\nmotor.SetMotorStop(1)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 6d 6f 74 6f 72 0a 65 78 63 65 70 74 20",
+        "49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61 69",
+        "73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35 2d",
+        "52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e 67",
+        "20 6d 6f 64 75 6c 65 3a 20 6d 6f 74 6f 72 2e 20 52 75 6e 20",
+        "63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79 20 64",
+        "69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 6d 6f 74 6f 72 2e",
+        "53 65 74 4d 6f 74 6f 72 53 74 6f 70 28 31 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:125–137,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "M2 signed motor speed",
+      "params": {
+        "port": 2,
+        "speed": 30
+      },
+      "site_block": "Motor M2 runs at a speed of 30",
+      "python": "import rcu\ntry:\n    import motor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: motor. Run controller library diagnostics.\")\nmotor.SetMotor(2, 30)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 6d 6f 74 6f 72 0a 65 78 63 65 70 74 20",
+        "49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61 69",
+        "73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35 2d",
+        "52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e 67",
+        "20 6d 6f 64 75 6c 65 3a 20 6d 6f 74 6f 72 2e 20 52 75 6e 20",
+        "63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79 20 64",
+        "69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 6d 6f 74 6f 72 2e",
+        "53 65 74 4d 6f 74 6f 72 28 32 2c 20 33 30 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:125–137,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "M2 signed motor speed",
+      "params": {
+        "port": 2,
+        "speed": 50
+      },
+      "site_block": "Motor M2 runs at a speed of 50",
+      "python": "import rcu\ntry:\n    import motor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: motor. Run controller library diagnostics.\")\nmotor.SetMotor(2, 50)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 6d 6f 74 6f 72 0a 65 78 63 65 70 74 20",
+        "49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61 69",
+        "73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35 2d",
+        "52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e 67",
+        "20 6d 6f 64 75 6c 65 3a 20 6d 6f 74 6f 72 2e 20 52 75 6e 20",
+        "63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79 20 64",
+        "69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 6d 6f 74 6f 72 2e",
+        "53 65 74 4d 6f 74 6f 72 28 32 2c 20 35 30 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:125–137,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "M2 signed motor speed",
+      "params": {
+        "port": 2,
+        "speed": 100
+      },
+      "site_block": "Motor M2 runs at a speed of 100",
+      "python": "import rcu\ntry:\n    import motor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: motor. Run controller library diagnostics.\")\nmotor.SetMotor(2, 100)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 6d 6f 74 6f 72 0a 65 78 63 65 70 74 20",
+        "49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61 69",
+        "73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35 2d",
+        "52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e 67",
+        "20 6d 6f 64 75 6c 65 3a 20 6d 6f 74 6f 72 2e 20 52 75 6e 20",
+        "63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79 20 64",
+        "69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 6d 6f 74 6f 72 2e",
+        "53 65 74 4d 6f 74 6f 72 28 32 2c 20 31 30 30 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:125–137,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "M2 signed motor speed",
+      "params": {
+        "port": 2,
+        "speed": -30
+      },
+      "site_block": "Motor M2 runs at a speed of -30",
+      "python": "import rcu\ntry:\n    import motor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: motor. Run controller library diagnostics.\")\nmotor.SetMotor(2, -30)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 6d 6f 74 6f 72 0a 65 78 63 65 70 74 20",
+        "49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61 69",
+        "73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35 2d",
+        "52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e 67",
+        "20 6d 6f 64 75 6c 65 3a 20 6d 6f 74 6f 72 2e 20 52 75 6e 20",
+        "63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79 20 64",
+        "69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 6d 6f 74 6f 72 2e",
+        "53 65 74 4d 6f 74 6f 72 28 32 2c 20 2d 33 30 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:125–137,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "M2 signed motor speed",
+      "params": {
+        "port": 2,
+        "speed": -50
+      },
+      "site_block": "Motor M2 runs at a speed of -50",
+      "python": "import rcu\ntry:\n    import motor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: motor. Run controller library diagnostics.\")\nmotor.SetMotor(2, -50)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 6d 6f 74 6f 72 0a 65 78 63 65 70 74 20",
+        "49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61 69",
+        "73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35 2d",
+        "52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e 67",
+        "20 6d 6f 64 75 6c 65 3a 20 6d 6f 74 6f 72 2e 20 52 75 6e 20",
+        "63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79 20 64",
+        "69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 6d 6f 74 6f 72 2e",
+        "53 65 74 4d 6f 74 6f 72 28 32 2c 20 2d 35 30 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:125–137,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "M2 signed motor speed",
+      "params": {
+        "port": 2,
+        "speed": -100
+      },
+      "site_block": "Motor M2 runs at a speed of -100",
+      "python": "import rcu\ntry:\n    import motor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: motor. Run controller library diagnostics.\")\nmotor.SetMotor(2, -100)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 6d 6f 74 6f 72 0a 65 78 63 65 70 74 20",
+        "49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61 69",
+        "73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35 2d",
+        "52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e 67",
+        "20 6d 6f 64 75 6c 65 3a 20 6d 6f 74 6f 72 2e 20 52 75 6e 20",
+        "63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79 20 64",
+        "69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 6d 6f 74 6f 72 2e",
+        "53 65 74 4d 6f 74 6f 72 28 32 2c 20 2d 31 30 30 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:125–137,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "Stop M2",
+      "params": {
+        "port": 2
+      },
+      "site_block": "Stop motor M2",
+      "python": "import rcu\ntry:\n    import motor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: motor. Run controller library diagnostics.\")\nmotor.SetMotorStop(2)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 6d 6f 74 6f 72 0a 65 78 63 65 70 74 20",
+        "49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61 69",
+        "73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35 2d",
+        "52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e 67",
+        "20 6d 6f 64 75 6c 65 3a 20 6d 6f 74 6f 72 2e 20 52 75 6e 20",
+        "63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79 20 64",
+        "69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 6d 6f 74 6f 72 2e",
+        "53 65 74 4d 6f 74 6f 72 53 74 6f 70 28 32 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:125–137,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "Pair forward (logical wheel speeds)",
+      "params": {
+        "left": 30,
+        "right": 30
+      },
+      "site_block": "Motor speed Left 30 Right 30 continuous moving",
+      "python": "import rcu\ntry:\n    import move\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: move. Run controller library diagnostics.\")\nmove.SetMotionSpeedRun(30, 30)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 6d 6f 76 65 0a 65 78 63 65 70 74 20 49",
+        "6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61 69 73",
+        "65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35 2d 52",
+        "43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e 67 20",
+        "6d 6f 64 75 6c 65 3a 20 6d 6f 76 65 2e 20 52 75 6e 20 63 6f",
+        "6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79 20 64 69 61",
+        "67 6e 6f 73 74 69 63 73 2e 22 29 0a 6d 6f 76 65 2e 53 65 74",
+        "4d 6f 74 69 6f 6e 53 70 65 65 64 52 75 6e 28 33 30 2c 20 33",
+        "30 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:125–137,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "Spin in place (explicit M1 +30, M2 -30) for one second",
+      "params": {
+        "M1": 30,
+        "M2": -30,
+        "seconds": 1
+      },
+      "site_block": "Turn Center Right M1 30 M2 -30 for 1 secs",
+      "python": "import rcu\ntry:\n    import motor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: motor. Run controller library diagnostics.\")\n# ROBOKEFF_DURATION_ACTION\nmotor.SetMotor(1, 30)\nmotor.SetMotor(2, -30)\nrcu.SetWaitForTime(1)\nmotor.SetMotorStop(1)\nmotor.SetMotorStop(2)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 6d 6f 74 6f 72 0a 65 78 63 65 70 74 20",
+        "49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61 69",
+        "73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35 2d",
+        "52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e 67",
+        "20 6d 6f 64 75 6c 65 3a 20 6d 6f 74 6f 72 2e 20 52 75 6e 20",
+        "63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79 20 64",
+        "69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 23 20 52 4f 42 4f",
+        "4b 45 46 46 5f 44 55 52 41 54 49 4f 4e 5f 41 43 54 49 4f 4e",
+        "0a 6d 6f 74 6f 72 2e 53 65 74 4d 6f 74 6f 72 28 31 2c 20 33",
+        "30 29 0a 6d 6f 74 6f 72 2e 53 65 74 4d 6f 74 6f 72 28 32 2c",
+        "20 2d 33 30 29 0a 72 63 75 2e 53 65 74 57 61 69 74 46 6f 72",
+        "54 69 6d 65 28 31 29 0a 6d 6f 74 6f 72 2e 53 65",
+        "74 4d 6f 74 6f 72 53 74 6f 70 28 31 29 0a 6d 6f 74 6f 72 2e",
+        "53 65 74 4d 6f 74 6f 72 53 74 6f 70 28 32 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:125–137,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "Pair opposite speeds (logical wheels)",
+      "params": {
+        "left": 30,
+        "right": -30
+      },
+      "site_block": "Motor speed Left 30 Right -30 continuous moving",
+      "python": "import rcu\ntry:\n    import move\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: move. Run controller library diagnostics.\")\nmove.SetMotionSpeedRun(30, -30)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 6d 6f 76 65 0a 65 78 63 65 70 74 20 49",
+        "6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61 69 73",
+        "65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35 2d 52",
+        "43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e 67 20",
+        "6d 6f 64 75 6c 65 3a 20 6d 6f 76 65 2e 20 52 75 6e 20 63 6f",
+        "6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79 20 64 69 61",
+        "67 6e 6f 73 74 69 63 73 2e 22 29 0a 6d 6f 76 65 2e 53 65 74",
+        "4d 6f 74 69 6f 6e 53 70 65 65 64 52 75 6e 28 33 30 2c 20 2d",
+        "33 30 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:125–137,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "Stop paired motion",
+      "params": {},
+      "site_block": "Stop moving",
+      "python": "import rcu\ntry:\n    import move\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: move. Run controller library diagnostics.\")\nmove.SetMotionStop()\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 6d 6f 76 65 0a 65 78 63 65 70 74 20 49",
+        "6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61 69 73",
+        "65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35 2d 52",
+        "43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e 67 20",
+        "6d 6f 64 75 6c 65 3a 20 6d 6f 76 65 2e 20 52 75 6e 20 63 6f",
+        "6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79 20 64 69 61",
+        "67 6e 6f 73 74 69 63 73 2e 22 29 0a 6d 6f 76 65 2e 53 65 74",
+        "4d 6f 74 69 6f 6e 53 74 6f 70 28 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:125–137,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "Drive forward for one second on controller",
+      "params": {
+        "speed": 30,
+        "seconds": 1
+      },
+      "site_block": "Move Forwards for 1 secs at 30",
+      "python": "import rcu\ntry:\n    import move\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: move. Run controller library diagnostics.\")\n# ROBOKEFF_DURATION_ACTION\nmove.SetMotionSpeed(30)\nmove.SetMotionRunTime(1, 1)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 6d 6f 76 65 0a 65 78 63 65 70 74 20 49",
+        "6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61 69 73",
+        "65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35 2d 52",
+        "43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e 67 20",
+        "6d 6f 64 75 6c 65 3a 20 6d 6f 76 65 2e 20 52 75 6e 20 63 6f",
+        "6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79 20 64 69 61",
+        "67 6e 6f 73 74 69 63 73 2e 22 29 0a 23 20 52 4f 42 4f 4b 45",
+        "46 46 5f 44 55 52 41 54 49 4f 4e 5f 41 43 54 49 4f 4e 0a 6d",
+        "6f 76 65 2e 53 65 74 4d 6f 74 69 6f 6e 53 70 65 65 64 28 33",
+        "30 29 0a 6d 6f 76 65 2e 53 65 74 4d 6f 74 69 6f 6e 52 75 6e",
+        "54 69 6d 65 28 31 2c 20 31 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:125–137,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "M1 clockwise for one second",
+      "params": {
+        "port": 1,
+        "seconds": 1
+      },
+      "site_block": "Motor M1 runs Clockwise for 1 secs",
+      "python": "import rcu\ntry:\n    import motor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: motor. Run controller library diagnostics.\")\n# ROBOKEFF_DURATION_ACTION\nmotor.SetMotorRunSecond(1, 1, 1)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 6d 6f 74 6f 72 0a 65 78 63 65 70 74 20",
+        "49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61 69",
+        "73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35 2d",
+        "52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e 67",
+        "20 6d 6f 64 75 6c 65 3a 20 6d 6f 74 6f 72 2e 20 52 75 6e 20",
+        "63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79 20 64",
+        "69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 23 20 52 4f 42 4f",
+        "4b 45 46 46 5f 44 55 52 41 54 49 4f 4e 5f 41 43 54 49 4f 4e",
+        "0a 6d 6f 74 6f 72 2e 53 65 74 4d 6f 74 6f 72 52 75 6e 53 65",
+        "63 6f 6e 64 28 31 2c 20 31 2c 20 31 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:125–137,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "Stop both explicitly (calls used by remote studio)",
+      "python": "import motor\nmotor.SetMotorStop(1)\nmotor.SetMotorStop(2)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 6d 6f 74 6f 72 0a 6d 6f 74 6f 72 2e 53",
+        "65 74 4d 6f 74 6f 72 53 74 6f 70 28 31 29 0a 6d 6f 74 6f 72",
+        "2e 53 65 74 4d 6f 74 6f 72 53 74 6f 70 28 32 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/remote-studio-core.js:34,41",
+      "tested_on_robot": false,
+      "note": "Encoding of the extracted Python fragment in isolation. In the remote studio it is embedded in a larger program, so actual chunk boundaries depend on preceding code."
+    },
+    {
+      "name": "Controller-wide stop button",
+      "python": "import rcu\nif \"_robokeff_state\" in globals():\n    _robokeff_state[\"cancelled\"] = True\nrcu.SetRcuStop()\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 69 66 20 22 5f 72 6f 62 6f",
+        "6b 65 66 66 5f 73 74 61 74 65 22 20 69 6e 20 67 6c 6f 62 61",
+        "6c 73 28 29 3a 0a 20 20 20 20 5f 72 6f 62 6f 6b 65 66 66 5f",
+        "73 74 61 74 65 5b 22 63 61 6e 63 65 6c 6c 65 64 22 5d 20 3d",
+        "20 54 72 75 65 0a 72 63 75 2e 53 65 74 52 63 75 53 74 6f 70",
+        "28 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/bluetooth-core.js:139–142; public/m5-usb-core.js:317–321",
+      "tested_on_robot": false,
+      "note": "Exact stop-code payload only. Use the preceding stop-specific control exchange described below."
+    },
+    {
+      "name": "LED Red",
+      "params": {
+        "port": 1,
+        "color": "Red"
+      },
+      "site_block": "LED module P1 set to Red",
+      "python": "import rcu\ntry:\n    import sensor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: sensor. Run controller library diagnostics.\")\nsensor.SetFullColorLed(1, 1)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 73 65 6e 73 6f 72 0a 65 78 63 65 70 74",
+        "20 49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61",
+        "69 73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35",
+        "2d 52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e",
+        "67 20 6d 6f 64 75 6c 65 3a 20 73 65 6e 73 6f 72 2e 20 52 75",
+        "6e 20 63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79",
+        "20 64 69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 73 65 6e 73",
+        "6f 72 2e 53 65 74 46 75 6c 6c 43 6f 6c 6f 72 4c 65 64 28 31",
+        "2c 20 31 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:89–90,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "LED Green",
+      "params": {
+        "port": 1,
+        "color": "Green"
+      },
+      "site_block": "LED module P1 set to Green",
+      "python": "import rcu\ntry:\n    import sensor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: sensor. Run controller library diagnostics.\")\nsensor.SetFullColorLed(1, 2)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 73 65 6e 73 6f 72 0a 65 78 63 65 70 74",
+        "20 49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61",
+        "69 73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35",
+        "2d 52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e",
+        "67 20 6d 6f 64 75 6c 65 3a 20 73 65 6e 73 6f 72 2e 20 52 75",
+        "6e 20 63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79",
+        "20 64 69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 73 65 6e 73",
+        "6f 72 2e 53 65 74 46 75 6c 6c 43 6f 6c 6f 72 4c 65 64 28 31",
+        "2c 20 32 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:89–90,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "LED Blue",
+      "params": {
+        "port": 1,
+        "color": "Blue"
+      },
+      "site_block": "LED module P1 set to Blue",
+      "python": "import rcu\ntry:\n    import sensor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: sensor. Run controller library diagnostics.\")\nsensor.SetFullColorLed(1, 3)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 73 65 6e 73 6f 72 0a 65 78 63 65 70 74",
+        "20 49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61",
+        "69 73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35",
+        "2d 52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e",
+        "67 20 6d 6f 64 75 6c 65 3a 20 73 65 6e 73 6f 72 2e 20 52 75",
+        "6e 20 63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79",
+        "20 64 69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 73 65 6e 73",
+        "6f 72 2e 53 65 74 46 75 6c 6c 43 6f 6c 6f 72 4c 65 64 28 31",
+        "2c 20 33 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:89–90,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "LED Off",
+      "params": {
+        "port": 1,
+        "color": "Off"
+      },
+      "site_block": "LED module P1 set to Off",
+      "python": "import rcu\ntry:\n    import sensor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: sensor. Run controller library diagnostics.\")\nsensor.SetFullColorLed(1, 0)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 73 65 6e 73 6f 72 0a 65 78 63 65 70 74",
+        "20 49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61",
+        "69 73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35",
+        "2d 52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e",
+        "67 20 6d 6f 64 75 6c 65 3a 20 73 65 6e 73 6f 72 2e 20 52 75",
+        "6e 20 63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79",
+        "20 64 69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 73 65 6e 73",
+        "6f 72 2e 53 65 74 46 75 6c 6c 43 6f 6c 6f 72 4c 65 64 28 31",
+        "2c 20 30 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:89–90,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "Software-mixed RGB example",
+      "params": {
+        "port": 1,
+        "r": 128,
+        "g": 64,
+        "b": 32,
+        "seconds": 2
+      },
+      "site_block": "LED module P1 RGB 128 64 32",
+      "python": "import rcu\ntry:\n    import sensor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: sensor. Run controller library diagnostics.\")\n# ROBOKEFF_DURATION_ACTION\nfor _robokeff_rgb_cycle in range(100):\n    sensor.SetFullColorLed(1, 7)\n    rcu.SetWaitForTime(0.0025098)\n    sensor.SetFullColorLed(1, 4)\n    rcu.SetWaitForTime(0.0025098)\n    sensor.SetFullColorLed(1, 1)\n    rcu.SetWaitForTime(0.00501961)\n    sensor.SetFullColorLed(1, 0)\n    rcu.SetWaitForTime(0.00996078)\nsensor.SetFullColorLed(1, 0)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 73 65 6e 73 6f 72 0a 65 78 63 65 70 74",
+        "20 49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61",
+        "69 73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35",
+        "2d 52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e",
+        "67 20 6d 6f 64 75 6c 65 3a 20 73 65 6e 73 6f 72 2e 20 52 75",
+        "6e 20 63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79",
+        "20 64 69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 23 20 52 4f",
+        "42 4f 4b 45 46 46 5f 44 55 52 41 54 49 4f 4e 5f 41 43 54 49",
+        "4f 4e 0a 66 6f 72 20 5f 72 6f 62 6f 6b 65 66 66 5f 72 67 62",
+        "5f 63 79 63 6c 65 20 69 6e 20 72 61 6e 67 65 28 31 30 30 29",
+        "3a 0a 20 20 20 20 73 65 6e 73 6f 72 2e 53 65 74 46 75 6c 6c",
+        "43 6f 6c 6f 72 4c 65 64 28 31 2c 20 37 29 0a 20",
+        "20 20 20 72 63 75 2e 53 65 74 57 61 69 74 46 6f 72 54 69 6d",
+        "65 28 30 2e 30 30 32 35 30 39 38 29 0a 20 20 20 20 73 65 6e",
+        "73 6f 72 2e 53 65 74 46 75 6c 6c 43 6f 6c 6f 72 4c 65 64 28",
+        "31 2c 20 34 29 0a 20 20 20 20 72 63 75 2e 53 65 74 57 61 69",
+        "74 46 6f 72 54 69 6d 65 28 30 2e 30 30 32 35 30 39 38 29 0a",
+        "20 20 20 20 73 65 6e 73 6f 72 2e 53 65 74 46 75 6c 6c 43 6f",
+        "6c 6f 72 4c 65 64 28 31 2c 20 31 29 0a 20 20 20 20 72 63 75",
+        "2e 53 65 74 57 61 69 74 46 6f 72 54 69 6d 65 28 30 2e 30 30",
+        "35 30 31 39 36 31 29 0a 20 20 20 20 73 65 6e 73 6f 72 2e 53",
+        "65 74 46 75 6c 6c 43 6f 6c 6f 72 4c 65 64 28 31 2c 20 30 29",
+        "0a 20 20 20 20 72 63 75 2e 53 65 74 57 61 69 74 46 6f 72 54",
+        "69 6d 65 28 30 2e 30 30 39 39 36 30 37 38 29 0a 73 65 6e 73",
+        "6f 72 2e 53 65 74 46 75 6c 6c 43 6f 6c 6f 72 4c",
+        "65 64 28 31 2c 20 30 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:88,326–333; public/rgb-core.js:1–9",
+      "tested_on_robot": false
+    },
+    {
+      "name": "Buzzer on",
+      "params": {},
+      "site_block": "Turn buzzer On",
+      "python": "import rcu\nrcu.SetInBeep(1)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 72 63 75 2e 53 65 74 49 6e",
+        "42 65 65 70 28 31 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:113–124,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "Buzzer off",
+      "params": {},
+      "site_block": "Turn buzzer Off",
+      "python": "import rcu\nrcu.SetInBeep(0)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 72 63 75 2e 53 65 74 49 6e",
+        "42 65 65 70 28 30 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:113–124,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "Tone 1047 Hz, 250 ms",
+      "params": {},
+      "site_block": "Play tone 1047 Hz for 0.25 seconds",
+      "python": "import rcu\n# ROBOKEFF_DURATION_ACTION\nrcu.SetInSound(1047, 250)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 23 20 52 4f 42 4f 4b 45 46",
+        "46 5f 44 55 52 41 54 49 4f 4e 5f 41 43 54 49 4f 4e 0a 72 63",
+        "75 2e 53 65 74 49 6e 53 6f 75 6e 64 28 31 30 34 37 2c 20 32",
+        "35 30 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:113–124,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "Built-in melody",
+      "params": {},
+      "site_block": "Play sound brisk",
+      "python": "import rcu\nrcu.SetInMelody(1)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 72 63 75 2e 53 65 74 49 6e",
+        "4d 65 6c 6f 64 79 28 31 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:113–124,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "Screen text",
+      "params": {},
+      "site_block": "Show string Hello",
+      "python": "import rcu\nrcu.SetDisplayStr(\"Hello\")\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 72 63 75 2e 53 65 74 44 69",
+        "73 70 6c 61 79 53 74 72 28 22 48 65 6c 6c 6f 22 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:113–124,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "Screen arrow example",
+      "params": {},
+      "site_block": "Show pattern Left arrow",
+      "python": "import rcu\nrcu.SetDisplayExpression(1)\n",
+      "hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 72 63 75 2e 53 65 74 44 69",
+        "73 70 6c 61 79 45 78 70 72 65 73 73 69 6f 6e 28 31 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "source": "public/m5-usb-core.js:113–124,326–333",
+      "tested_on_robot": false
+    }
+  ],
+  "sensors": [
+    {
+      "name": "Tilt P1 x",
+      "site_block": "Tilt sensor P1 x-axis Acceleration",
+      "python": "import rcu\ntry:\n    import sensor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: sensor. Run controller library diagnostics.\")\n_robokeff_value = sensor.GetTiltAxis(1, 0)\nprint(\"ROBOKEFF_VALUE:\" + str(_robokeff_value))\n",
+      "request_hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 73 65 6e 73 6f 72 0a 65 78 63 65 70 74",
+        "20 49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61",
+        "69 73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35",
+        "2d 52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e",
+        "67 20 6d 6f 64 75 6c 65 3a 20 73 65 6e 73 6f 72 2e 20 52 75",
+        "6e 20 63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79",
+        "20 64 69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 5f 72 6f 62",
+        "6f 6b 65 66 66 5f 76 61 6c 75 65 20 3d 20 73 65 6e 73 6f 72",
+        "2e 47 65 74 54 69 6c 74 41 78 69 73 28 31 2c 20 30 29 0a 70",
+        "72 69 6e 74 28 22 52 4f 42 4f 4b 45 46 46 5f 56 41 4c 55 45",
+        "3a 22 20 2b 20 73 74 72 28 5f 72 6f 62 6f 6b 65 66 66 5f 76",
+        "61 6c 75 65 29 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "decode": "ROBOKEFF_VALUE: followed by numeric ASCII; no physical units established.",
+      "source": "public/m5-usb-core.js:40; public/host-commands.js:6–8",
+      "tested_on_robot": false
+    },
+    {
+      "name": "Tilt P1 y",
+      "site_block": "Tilt sensor P1 y-axis Acceleration",
+      "python": "import rcu\ntry:\n    import sensor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: sensor. Run controller library diagnostics.\")\n_robokeff_value = sensor.GetTiltAxis(1, 1)\nprint(\"ROBOKEFF_VALUE:\" + str(_robokeff_value))\n",
+      "request_hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 73 65 6e 73 6f 72 0a 65 78 63 65 70 74",
+        "20 49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61",
+        "69 73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35",
+        "2d 52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e",
+        "67 20 6d 6f 64 75 6c 65 3a 20 73 65 6e 73 6f 72 2e 20 52 75",
+        "6e 20 63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79",
+        "20 64 69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 5f 72 6f 62",
+        "6f 6b 65 66 66 5f 76 61 6c 75 65 20 3d 20 73 65 6e 73 6f 72",
+        "2e 47 65 74 54 69 6c 74 41 78 69 73 28 31 2c 20 31 29 0a 70",
+        "72 69 6e 74 28 22 52 4f 42 4f 4b 45 46 46 5f 56 41 4c 55 45",
+        "3a 22 20 2b 20 73 74 72 28 5f 72 6f 62 6f 6b 65 66 66 5f 76",
+        "61 6c 75 65 29 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "decode": "ROBOKEFF_VALUE: followed by numeric ASCII; no physical units established.",
+      "source": "public/m5-usb-core.js:40; public/host-commands.js:6–8",
+      "tested_on_robot": false
+    },
+    {
+      "name": "Tilt P1 z",
+      "site_block": "Tilt sensor P1 z-axis Acceleration",
+      "python": "import rcu\ntry:\n    import sensor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: sensor. Run controller library diagnostics.\")\n_robokeff_value = sensor.GetTiltAxis(1, 2)\nprint(\"ROBOKEFF_VALUE:\" + str(_robokeff_value))\n",
+      "request_hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 73 65 6e 73 6f 72 0a 65 78 63 65 70 74",
+        "20 49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61",
+        "69 73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35",
+        "2d 52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e",
+        "67 20 6d 6f 64 75 6c 65 3a 20 73 65 6e 73 6f 72 2e 20 52 75",
+        "6e 20 63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79",
+        "20 64 69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 5f 72 6f 62",
+        "6f 6b 65 66 66 5f 76 61 6c 75 65 20 3d 20 73 65 6e 73 6f 72",
+        "2e 47 65 74 54 69 6c 74 41 78 69 73 28 31 2c 20 32 29 0a 70",
+        "72 69 6e 74 28 22 52 4f 42 4f 4b 45 46 46 5f 56 41 4c 55 45",
+        "3a 22 20 2b 20 73 74 72 28 5f 72 6f 62 6f 6b 65 66 66 5f 76",
+        "61 6c 75 65 29 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "decode": "ROBOKEFF_VALUE: followed by numeric ASCII; no physical units established.",
+      "source": "public/m5-usb-core.js:40; public/host-commands.js:6–8",
+      "tested_on_robot": false
+    },
+    {
+      "name": "Tilt P1 XYZ snapshot",
+      "python": "def _rk_m5_sensor_snapshot():\n    try:\n        import sensor\n    except ImportError:\n        sensor = None\n    def _rk_read(key, read):\n        try:\n            value = read()\n            if not isinstance(value, (int, float)) or not -1000000000 <= value <= 1000000000:\n                return key + \"=error\"\n            return key + \"=\" + str(value)\n        except AttributeError:\n            return key + \"=missing\"\n        except Exception:\n            return key + \"=error\"\n    print(\"ROBOKEFF_M5_SENSORS:\" + \",\".join([_rk_read(\"tilt0\", lambda: sensor.GetTiltAxis(1, 0)), _rk_read(\"tilt1\", lambda: sensor.GetTiltAxis(1, 1)), _rk_read(\"tilt2\", lambda: sensor.GetTiltAxis(1, 2))]))\n_rk_m5_sensor_snapshot()\ndel _rk_m5_sensor_snapshot\n",
+      "tx_ascii_chunks_hex": [
+        "64 65 66 20 5f 72 6b 5f 6d 35 5f 73 65 6e 73 6f 72 5f 73 6e",
+        "61 70 73 68 6f 74 28 29 3a 0a 20 20 20 20 74 72 79 3a 0a 20",
+        "20 20 20 20 20 20 20 69 6d 70 6f 72 74 20 73 65 6e 73 6f 72",
+        "0a 20 20 20 20 65 78 63 65 70 74 20 49 6d 70 6f 72 74 45 72",
+        "72 6f 72 3a 0a 20 20 20 20 20 20 20 20 73 65 6e 73 6f 72 20",
+        "3d 20 4e 6f 6e 65 0a 20 20 20 20 64 65 66 20 5f 72 6b 5f 72",
+        "65 61 64 28 6b 65 79 2c 20 72 65 61 64 29 3a 0a 20 20 20 20",
+        "20 20 20 20 74 72 79 3a 0a 20 20 20 20 20 20 20 20 20 20 20",
+        "20 76 61 6c 75 65 20 3d 20 72 65 61 64 28 29 0a 20 20 20 20",
+        "20 20 20 20 20 20 20 20 69 66 20 6e 6f 74 20 69 73 69 6e 73",
+        "74 61 6e 63 65 28 76 61 6c 75 65 2c 20 28 69 6e 74 2c 20 66",
+        "6c 6f 61 74 29 29 20 6f 72 20 6e 6f 74 20 2d 31 30 30 30 30",
+        "30 30 30 30 30 20 3c 3d 20 76 61 6c 75 65 20 3c",
+        "3d 20 31 30 30 30 30 30 30 30 30 30 3a 0a 20 20 20 20 20 20",
+        "20 20 20 20 20 20 20 20 20 20 72 65 74 75 72 6e 20 6b 65 79",
+        "20 2b 20 22 3d 65 72 72 6f 72 22 0a 20 20 20 20 20 20 20 20",
+        "20 20 20 20 72 65 74 75 72 6e 20 6b 65 79 20 2b 20 22 3d 22",
+        "20 2b 20 73 74 72 28 76 61 6c 75 65 29 0a 20 20 20 20 20 20",
+        "20 20 65 78 63 65 70 74 20 41 74 74 72 69 62 75 74 65 45 72",
+        "72 6f 72 3a 0a 20 20 20 20 20 20 20 20 20 20 20 20 72 65 74",
+        "75 72 6e 20 6b 65 79 20 2b 20 22 3d 6d 69 73 73 69 6e 67 22",
+        "0a 20 20 20 20 20 20 20 20 65 78 63 65 70 74 20 45 78 63 65",
+        "70 74 69 6f 6e 3a 0a 20 20 20 20 20 20 20 20 20 20 20 20 72",
+        "65 74 75 72 6e 20 6b 65 79 20 2b 20 22 3d 65 72 72 6f 72 22",
+        "0a 20 20 20 20 70 72 69 6e 74 28 22 52 4f 42 4f 4b 45 46 46",
+        "5f 4d 35 5f 53 45 4e 53 4f 52 53 3a 22 20 2b 20",
+        "22 2c 22 2e 6a 6f 69 6e 28 5b 5f 72 6b 5f 72 65 61 64 28 22",
+        "74 69 6c 74 30 22 2c 20 6c 61 6d 62 64 61 3a 20 73 65 6e 73",
+        "6f 72 2e 47 65 74 54 69 6c 74 41 78 69 73 28 31 2c 20 30 29",
+        "29 2c 20 5f 72 6b 5f 72 65 61 64 28 22 74 69 6c 74 31 22 2c",
+        "20 6c 61 6d 62 64 61 3a 20 73 65 6e 73 6f 72 2e 47 65 74 54",
+        "69 6c 74 41 78 69 73 28 31 2c 20 31 29 29 2c 20 5f 72 6b 5f",
+        "72 65 61 64 28 22 74 69 6c 74 32 22 2c 20 6c 61 6d 62 64 61",
+        "3a 20 73 65 6e 73 6f 72 2e 47 65 74 54 69 6c 74 41 78 69 73",
+        "28 31 2c 20 32 29 29 5d 29 29 0a 5f 72 6b 5f 6d 35 5f 73 65",
+        "6e 73 6f 72 5f 73 6e 61 70 73 68 6f 74 28 29 0a 64 65 6c 20",
+        "5f 72 6b 5f 6d 35 5f 73 65 6e 73 6f 72 5f 73 6e 61 70 73 68",
+        "6f 74 0a"
+      ],
+      "execute_hex": "04",
+      "request_hex": null,
+      "reply_hex": null,
+      "decode": "ROBOKEFF_M5_SENSORS:tilt0=<value>,tilt1=<value>,tilt2=<value>; each entry is numeric, missing, or error.",
+      "source": "public/m5-live-sensors.js:3–54",
+      "tested_on_robot": false
+    },
+    {
+      "name": "Ultrasonic P1 (site uses GetHCSR04Data)",
+      "site_block": "P1 Distance value",
+      "python": "import rcu\ntry:\n    import sensor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: sensor. Run controller library diagnostics.\")\n_robokeff_value = sensor.GetHCSR04Data(1)\nprint(\"ROBOKEFF_VALUE:\" + str(_robokeff_value))\n",
+      "request_hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 73 65 6e 73 6f 72 0a 65 78 63 65 70 74",
+        "20 49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61",
+        "69 73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35",
+        "2d 52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e",
+        "67 20 6d 6f 64 75 6c 65 3a 20 73 65 6e 73 6f 72 2e 20 52 75",
+        "6e 20 63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79",
+        "20 64 69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 5f 72 6f 62",
+        "6f 6b 65 66 66 5f 76 61 6c 75 65 20 3d 20 73 65 6e 73 6f 72",
+        "2e 47 65 74 48 43 53 52 30 34 44 61 74 61 28 31 29 0a 70 72",
+        "69 6e 74 28 22 52 4f 42 4f 4b 45 46 46 5f 56 41 4c 55 45 3a",
+        "22 20 2b 20 73 74 72 28 5f 72 6f 62 6f 6b 65 66 66 5f 76 61",
+        "6c 75 65 29 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "decode": "Numeric ASCII after ROBOKEFF_VALUE:. The site labels its distance threshold in cm. GetUltrasound appears in the diagnostics list at line 226; the M5 block uses GetHCSR04Data.",
+      "source": "public/m5-usb-core.js:39,49; public/host-commands.js:6–8",
+      "tested_on_robot": false
+    },
+    {
+      "name": "Color P1",
+      "site_block": "Color sensor P1 value",
+      "python": "import rcu\ntry:\n    import sensor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: sensor. Run controller library diagnostics.\")\n_robokeff_value = sensor.GetColorSensor(1, 4)\nprint(\"ROBOKEFF_VALUE:\" + str(_robokeff_value))\n",
+      "request_hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 73 65 6e 73 6f 72 0a 65 78 63 65 70 74",
+        "20 49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61",
+        "69 73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35",
+        "2d 52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e",
+        "67 20 6d 6f 64 75 6c 65 3a 20 73 65 6e 73 6f 72 2e 20 52 75",
+        "6e 20 63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79",
+        "20 64 69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 5f 72 6f 62",
+        "6f 6b 65 66 66 5f 76 61 6c 75 65 20 3d 20 73 65 6e 73 6f 72",
+        "2e 47 65 74 43 6f 6c 6f 72 53 65 6e 73 6f 72 28 31 2c 20 34",
+        "29 0a 70 72 69 6e 74 28 22 52 4f 42 4f 4b 45 46 46 5f 56 41",
+        "4c 55 45 3a 22 20 2b 20 73 74 72 28 5f 72 6f 62 6f 6b 65 66",
+        "66 5f 76 61 6c 75 65 29 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "decode": "Numeric ASCII after ROBOKEFF_VALUE:. Meaning of returned codes was not verified.",
+      "source": "public/m5-usb-core.js:38; public/host-commands.js:6–8",
+      "tested_on_robot": false
+    },
+    {
+      "name": "Left controller button",
+      "site_block": "RCU Left button is Pressed",
+      "python": "import rcu\n_robokeff_value = rcu.GetRcuButton(1, 1)\nprint(\"ROBOKEFF_VALUE:\" + str(_robokeff_value))\n",
+      "request_hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 5f 72 6f 62 6f 6b 65 66 66",
+        "5f 76 61 6c 75 65 20 3d 20 72 63 75 2e 47 65 74 52 63 75 42",
+        "75 74 74 6f 6e 28 31 2c 20 31 29 0a 70 72 69 6e 74 28 22 52",
+        "4f 42 4f 4b 45 46 46 5f 56 41 4c 55 45 3a 22 20 2b 20 73 74",
+        "72 28 5f 72 6f 62 6f 6b 65 66 66 5f 76 61 6c 75 65 29 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "decode": "ROBOKEFF_VALUE: followed by True, False or a numeric value as accepted by the site.",
+      "source": "public/m5-usb-core.js:36; public/host-commands.js:6–8",
+      "tested_on_robot": false
+    },
+    {
+      "name": "Right controller button",
+      "site_block": "RCU Right button is Pressed",
+      "python": "import rcu\n_robokeff_value = rcu.GetRcuButton(2, 1)\nprint(\"ROBOKEFF_VALUE:\" + str(_robokeff_value))\n",
+      "request_hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 5f 72 6f 62 6f 6b 65 66 66",
+        "5f 76 61 6c 75 65 20 3d 20 72 63 75 2e 47 65 74 52 63 75 42",
+        "75 74 74 6f 6e 28 32 2c 20 31 29 0a 70 72 69 6e 74 28 22 52",
+        "4f 42 4f 4b 45 46 46 5f 56 41 4c 55 45 3a 22 20 2b 20 73 74",
+        "72 28 5f 72 6f 62 6f 6b 65 66 66 5f 76 61 6c 75 65 29 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "decode": "ROBOKEFF_VALUE: followed by True, False or a numeric value as accepted by the site.",
+      "source": "public/m5-usb-core.js:36; public/host-commands.js:6–8",
+      "tested_on_robot": false
+    },
+    {
+      "name": "M1 encoder",
+      "python": "import rcu\ntry:\n    import motor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: motor. Run controller library diagnostics.\")\nrcu.SetDisplayVar(motor.GetMotorCode(1))\n",
+      "request_hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 6d 6f 74 6f 72 0a 65 78 63 65 70 74 20",
+        "49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61 69",
+        "73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35 2d",
+        "52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e 67",
+        "20 6d 6f 64 75 6c 65 3a 20 6d 6f 74 6f 72 2e 20 52 75 6e 20",
+        "63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79 20 64",
+        "69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 72 63 75 2e 53 65",
+        "74 44 69 73 70 6c 61 79 56 61 72 28 6d 6f 74 6f 72 2e 47 65",
+        "74 4d 6f 74 6f 72 43 6f 64 65 28 31 29 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "decode": "Calls motor.GetMotorCode(port) and displays the result. This block does not print a sensor reply. Encoder units and resolution are unverified.",
+      "source": "public/m5-usb-core.js:69,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "M2 encoder",
+      "python": "import rcu\ntry:\n    import motor\nexcept ImportError:\n    raise RuntimeError(\"M5-RCU firmware missing module: motor. Run controller library diagnostics.\")\nrcu.SetDisplayVar(motor.GetMotorCode(2))\n",
+      "request_hex": null,
+      "tx_ascii_chunks_hex": [
+        "69 6d 70 6f 72 74 20 72 63 75 0a 74 72 79 3a 0a 20 20 20 20",
+        "69 6d 70 6f 72 74 20 6d 6f 74 6f 72 0a 65 78 63 65 70 74 20",
+        "49 6d 70 6f 72 74 45 72 72 6f 72 3a 0a 20 20 20 20 72 61 69",
+        "73 65 20 52 75 6e 74 69 6d 65 45 72 72 6f 72 28 22 4d 35 2d",
+        "52 43 55 20 66 69 72 6d 77 61 72 65 20 6d 69 73 73 69 6e 67",
+        "20 6d 6f 64 75 6c 65 3a 20 6d 6f 74 6f 72 2e 20 52 75 6e 20",
+        "63 6f 6e 74 72 6f 6c 6c 65 72 20 6c 69 62 72 61 72 79 20 64",
+        "69 61 67 6e 6f 73 74 69 63 73 2e 22 29 0a 72 63 75 2e 53 65",
+        "74 44 69 73 70 6c 61 79 56 61 72 28 6d 6f 74 6f 72 2e 47 65",
+        "74 4d 6f 74 6f 72 43 6f 64 65 28 32 29 29 0a"
+      ],
+      "execute_hex": "04",
+      "reply_hex": null,
+      "decode": "Calls motor.GetMotorCode(port) and displays the result. This block does not print a sensor reply. Encoder units and resolution are unverified.",
+      "source": "public/m5-usb-core.js:69,326–333",
+      "tested_on_robot": false
+    },
+    {
+      "name": "Line sensor GetTraceV2I2C",
+      "request_hex": null,
+      "reply_hex": null,
+      "decode": null,
+      "source": "public/e6-hardware-core.js:26 is for E6. M5 line following uses sensor.GetPhotosensitive(port), public/line-following-core.js:117–120.",
+      "tested_on_robot": false
+    }
+  ],
+  "signatures_used_by_site": {
+    "motor.SetMotor": "(port, signed_speed)",
+    "motor.SetMotorSpeed": "(port, signed_speed)",
+    "motor.SetMotorStop": "(port)",
+    "move.SetMotionStop": "()",
+    "rcu.SetRcuStop": "()",
+    "sensor.SetFullColorLed": "(port, palette_code)",
+    "rcu.SetLedColor": null,
+    "rcu.SetInBeep": "(1 for on, 0 for off)",
+    "rcu.SetInSound": "(frequency_hz, duration_ms)",
+    "rcu.SetInMelody": "(1 brisk, 2 siren, 3 downcast)",
+    "rcu.SetDisplayStr": "(ASCII text)",
+    "rcu.SetDisplayPattern": "(pattern_hex_string)",
+    "source": "public/m5-usb-core.js:89–90,113–137,320–321"
+  },
+  "safety": {
+    "auto_stop_on_disconnect": "unknown",
+    "after_ms": null,
+    "watchdog_500ms_supported": "unverified",
+    "watchdog_note": "No verified controller-side BLE heartbeat watchdog in this editor path. A 500 ms guarantee requires a firmware-side timeout whose scheduler, signal source and stop latency are validated on the physical controller. App-side disconnect handling cannot send over an already lost link.",
+    "source": "public/bluetooth-core.js:148–180; public/usb.js:54,234–235"
+  },
+  "firmware": {
+    "difference": "Code branches on screen mode DEBUG vs other modes. The site rejects numeric version strings whose first two digits are below 53. No cross-firmware equivalence established for the two supplied identifiers.",
+    "classic_spp": "unknown; site implements BLE GATT only",
+    "source": "public/bluetooth-core.js:2–4,74–80,109–124"
+  },
+  "missing_physical_observations": [
+    "Full advertised name",
+    "Raw responses for each firmware/hardware combination and meaning of undocumented response payloads",
+    "Maximum sustained rate",
+    "Timing and motor state after disconnection",
+    "500 ms watchdog support",
+    "Classic SPP support",
+    "Physical wheel direction and output behavior"
+  ]
+}

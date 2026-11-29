@@ -3,12 +3,16 @@ import 'dart:async';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
 import '../m5_protocol/m5_frames.dart';
+import '../m5_protocol/m5_repl.dart';
 import 'robot_controller.dart';
 
-/// חיבור BLE לבקר M5-RCU: סריקה לפי שירות FFE0, חיבור עם ניסיונות חוזרים,
-/// אימות זהות, דופק קבוע וחיבור מחדש.
+/// חיבור BLE לבקר M5-RCU לפי קוד האתר "מתכנתים בכיף" (גרסה 410):
+/// זיהוי במסגרות 86 AB … CF, ואז MicroPython raw REPL לפקודות.
 ///
-/// פקודות תנועה, אור וצליל: pending hardware verification — לא נשלחים בייטים שלא אומתו.
+/// בטיחות:
+/// - תנועה פיזית כבויה כברירת מחדל ([motionEnabled]). מדליקים רק מלוח הניהול, אחרי בדיקה עם גלגלים באוויר.
+/// - כל פקודת תנועה היא תוכנית מוגבלת בזמן עם try/finally על הבקר — היא עוצרת לבד גם אם החיבור נקטע.
+/// - עצירה תמיד מותרת ותמיד קודמת לכל פקודה אחרת.
 class M5BleController extends RobotController {
   final _status = StreamController<RobotStatus>.broadcast();
   RobotStatus _last = const RobotStatus(LinkState.disconnected, 'לא מחובר');
@@ -16,12 +20,23 @@ class M5BleController extends RobotController {
   BluetoothCharacteristic? _char;
   StreamSubscription<List<int>>? _rx;
   StreamSubscription<BluetoothConnectionState>? _conn;
-  Timer? _heartbeat;
   bool _userClosed = false;
   M5Identity? identity;
   int? latencyMs;
-  final _waiters = <Completer<M5Identity>>[];
+  final List<int> _raw = [];
+  final _rawWaiters = <(bool Function(List<int>), Completer<void>)>[];
+  final _idWaiters = <Completer<M5Identity>>[];
   late final M5FrameParser _parser = M5FrameParser(onFrame: _onFrame);
+
+  bool _replReady = false; // נמצאים ב-raw REPL וממתינים לתוכנית
+  bool _programRunning = false;
+  Future<void> _lock = Future.value();
+  int _stopGeneration = 0;
+
+  /// מודלק רק מלוח הניהול.
+  bool motionEnabled = false;
+  M5MotorConfig config = M5MotorConfig();
+  final log = <String>[];
 
   /// נקרא כשהחיבור אבד — מנוע המחוות מחובר לכאן כדי לעצור.
   void Function()? onLinkLost;
@@ -30,31 +45,35 @@ class M5BleController extends RobotController {
   Stream<RobotStatus> get status => _status.stream;
   @override
   RobotStatus get lastStatus => _last;
+  bool get isConnected => _char != null && (_last.link == LinkState.connected || _last.link == LinkState.weak);
 
   void _set(LinkState s, String msg) {
     _last = RobotStatus(s, msg, deviceId: identity?.id);
     if (!_status.isClosed) _status.add(_last);
   }
 
-  /// סורק בקרים. מחזיר רשימה (הראשון = החזק ביותר).
+  void _log(String s) {
+    log.add('${DateTime.now().toIso8601String().substring(11, 19)} $s');
+    if (log.length > 200) log.removeAt(0);
+  }
+
+  // ================= סריקה וחיבור =================
+
+  /// סורק בקרים. ברירת מחדל: שמות שמתחילים ב-M5 (כמו באתר). showAll: כל ההתקנים.
   Future<List<ScanResult>> scan({Duration timeout = const Duration(seconds: 6), bool showAll = false}) async {
-    if (await FlutterBluePlus.isSupported == false) {
-      throw Exception('המכשיר לא תומך ב-Bluetooth LE');
-    }
-    if (FlutterBluePlus.adapterStateNow != BluetoothAdapterState.on) {
-      throw Exception('Bluetooth כבוי. הדליקו אותו ונסו שוב.');
-    }
+    if (await FlutterBluePlus.isSupported == false) throw Exception('המכשיר לא תומך ב-Bluetooth LE');
+    if (FlutterBluePlus.adapterStateNow != BluetoothAdapterState.on) throw Exception('Bluetooth כבוי. הדליקו אותו ונסו שוב.');
     _set(LinkState.connecting, 'מחפשים בקר M5…');
     final found = <String, ScanResult>{};
     final sub = FlutterBluePlus.onScanResults.listen((rs) {
       for (final r in rs) {
-        found[r.device.remoteId.str] = r;
+        final name = r.device.platformName.isNotEmpty ? r.device.platformName : r.advertisementData.advName;
+        final isM5 = name.toUpperCase().startsWith('M5') ||
+            r.advertisementData.serviceUuids.any((u) => u.str128.toLowerCase() == M5Frames.service128);
+        if (showAll || isM5) found[r.device.remoteId.str] = r;
       }
     });
-    await FlutterBluePlus.startScan(
-      withServices: showAll ? [] : [Guid(M5Frames.serviceShort)],
-      timeout: timeout,
-    );
+    await FlutterBluePlus.startScan(timeout: timeout);
     await FlutterBluePlus.isScanning.where((s) => s == false).first;
     await sub.cancel();
     final list = found.values.toList()..sort((a, b) => b.rssi.compareTo(a.rssi));
@@ -77,6 +96,8 @@ class M5BleController extends RobotController {
 
   Future<void> _open() async {
     final d = _device!;
+    _replReady = false;
+    _programRunning = false;
     _set(LinkState.connecting, 'מתחברים אל ${d.platformName.isEmpty ? 'הבקר' : d.platformName}…');
     Object? err;
     for (var i = 0; i < 3; i++) {
@@ -108,72 +129,218 @@ class M5BleController extends RobotController {
       await d.disconnect();
       throw Exception('ההתקן לא כולל שירות FFE0/FFE1 — כנראה שזה לא בקר M5.');
     }
-    if (!ch.properties.notify && !ch.properties.indicate) {
-      throw Exception('המאפיין FFE1 לא תומך בהתראות.');
-    }
     _char = ch;
     await _rx?.cancel();
-    _rx = ch.onValueReceived.listen(_parser.push);
+    _rx = ch.onValueReceived.listen(_onBytes);
     d.cancelWhenDisconnected(_rx!);
-    await ch.setNotifyValue(true);
+    await ch.setNotifyValue(true); // האתר מדליק התראות לפני הזיהוי
     await Future<void>.delayed(const Duration(milliseconds: 150));
-    await identify();
-    _startHeartbeat();
+    await _setup();
     _set(LinkState.connected, 'מחובר ✓ · ${identity!.id}');
+  }
+
+  /// כמו באתר: שאילתת גרסה (81), חזרה לפייתון (87), ואם המצב לא DEBUG — מסך דיבאג (90).
+  Future<void> _setup() async {
+    _set(LinkState.connecting, 'מאמתים שזה בקר M5…');
+    M5Identity? id;
+    for (final req in [M5Frames.build(0x81), M5Frames.identifyRequest(), M5Frames.build(0x81)]) {
+      final w = Completer<M5Identity>();
+      _idWaiters.add(w);
+      final sent = DateTime.now();
+      try {
+        await _send(req);
+        id = await w.future.timeout(const Duration(milliseconds: 2500));
+        latencyMs = DateTime.now().difference(sent).inMilliseconds;
+        break;
+      } catch (_) {
+        _idWaiters.remove(w);
+      }
+    }
+    if (id == null) throw Exception('ההתקן התחבר אבל לא אושר כבקר M5. בדקו שאין אפליקציה אחרת מחוברת אליו.');
+    identity = id;
+    _log('זוהה $id');
+    await _send(M5Frames.build(0x87));
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    if (id.variant != 'DEBUG') {
+      _raw.clear();
+      await _send(M5Frames.build(0x90));
+      try {
+        await _waitRaw((b) => _contains(b, '>>> '), const Duration(seconds: 5));
+      } catch (_) {
+        _log('לא התקבל >>> אחרי 90 — ממשיכים');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      await _send(M5Frames.build(0x87));
+    }
+  }
+
+  void _onBytes(List<int> bytes) {
+    _raw.addAll(bytes);
+    if (_raw.length > 8192) _raw.removeRange(0, _raw.length - 8192);
+    _parser.push(bytes);
+    for (final w in List.of(_rawWaiters)) {
+      if (!w.$2.isCompleted && w.$1(_raw)) {
+        w.$2.complete();
+        _rawWaiters.remove(w);
+      }
+    }
+    // תוכנית הסתיימה: … 04 04 >
+    if (_programRunning && M5Repl.result(_raw) != null) {
+      final r = M5Repl.result(_raw)!;
+      _programRunning = false;
+      _replReady = true;
+      if (!r.ok) _log('שגיאה בבקר: ${r.stderr.trim()}');
+    }
   }
 
   void _onFrame(M5Frame f) {
     final id = identifyFrame(f);
     if (id == null) return;
-    for (final w in List.of(_waiters)) {
+    for (final w in List.of(_idWaiters)) {
       if (!w.isCompleted) w.complete(id);
     }
-    _waiters.clear();
+    _idWaiters.clear();
   }
 
-  Future<void> _write(List<int> bytes) async {
-    final c = _char;
-    if (c == null) throw Exception('אין חיבור');
-    final withoutResponse = !c.properties.write && c.properties.writeWithoutResponse;
-    await c.write(bytes, withoutResponse: withoutResponse);
-  }
+  static bool _contains(List<int> b, String s) => String.fromCharCodes(b).contains(s);
 
-  Future<M5Identity> identify({int tries = 3, Duration timeout = const Duration(milliseconds: 2500)}) async {
-    for (var i = 0; i < tries; i++) {
-      final w = Completer<M5Identity>();
-      _waiters.add(w);
-      final sent = DateTime.now();
-      try {
-        await _write(M5Frames.identifyRequest());
-        final id = await w.future.timeout(timeout);
-        latencyMs = DateTime.now().difference(sent).inMilliseconds;
-        identity = id;
-        return id;
-      } catch (_) {
-        _waiters.remove(w);
-      }
-    }
-    throw Exception('ההתקן התחבר אבל לא אושר כבקר M5. בדקו שאין אפליקציה אחרת מחוברת אליו.');
-  }
-
-  void _startHeartbeat() {
-    _heartbeat?.cancel();
-    _heartbeat = Timer.periodic(const Duration(seconds: 4), (_) async {
-      if (_last.link != LinkState.connected && _last.link != LinkState.weak) return;
-      try {
-        await identify(tries: 1);
-        _set(LinkState.connected, 'מחובר ✓ · ${latencyMs}ms');
-      } catch (_) {
-        _set(LinkState.weak, 'הקשר חלש — התקרבו לבקר');
-      }
+  Future<void> _waitRaw(bool Function(List<int>) test, Duration timeout) {
+    if (test(_raw)) return Future.value();
+    final c = Completer<void>();
+    _rawWaiters.add((test, c));
+    return c.future.timeout(timeout, onTimeout: () {
+      _rawWaiters.removeWhere((w) => w.$2 == c);
+      throw TimeoutException('הבקר לא ענה');
     });
   }
 
+  /// כתיבה אחת (עד 20 בייטים).
+  Future<void> _send(List<int> bytes) async {
+    final c = _char;
+    if (c == null) throw Exception('אין חיבור');
+    final withoutResponse = !c.properties.write && c.properties.writeWithoutResponse;
+    await c.write(bytes, withoutResponse: withoutResponse, timeout: 5);
+  }
+
+  /// כתיבה ארוכה: חבילות של 20 בייטים עם 8ms ביניהן, כמו באתר.
+  Future<void> _sendChunks(List<int> data) async {
+    for (final chunk in M5Repl.split(data, 20)) {
+      await _send(chunk);
+      await Future<void>.delayed(const Duration(milliseconds: M5Repl.packetDelayMs));
+    }
+  }
+
+  // ================= raw REPL =================
+
+  Future<void> _runSteps(List<(List<int>, int)> steps) async {
+    _raw.clear();
+    for (final (bytes, wait) in steps) {
+      await _send(bytes);
+      if (wait > 0) await Future<void>.delayed(Duration(milliseconds: wait));
+    }
+    await _waitRaw(M5Repl.hasRawPrompt, const Duration(seconds: 4));
+    _replReady = true;
+    _programRunning = false;
+  }
+
+  /// מריץ תוכנית. אם משהו רץ — קוטעים אותו קודם (Ctrl-C), ה-finally בבקר עוצר את המנועים.
+  /// [waitForResult]: לחכות לסיום (לחיישנים); אחרת מספיק "OK".
+  Future<ReplResult?> _exec(String code, {bool waitForResult = false, Duration timeout = const Duration(seconds: 6)}) {
+    final job = _lock.then((_) async {
+      if (_char == null) throw Exception('אין חיבור');
+      if (_programRunning || !_replReady) {
+        await _runSteps(_replReady || _programRunning ? M5Repl.interruptSteps : M5Repl.enterSteps);
+      }
+      _raw.clear();
+      for (final slice in M5Repl.encode(code)) {
+        await _sendChunks(slice.expand((c) => c).toList());
+        await Future<void>.delayed(const Duration(milliseconds: M5Repl.sliceDelayMs));
+      }
+      await _send(const [M5Repl.ctrlD]);
+      _replReady = false;
+      _programRunning = true;
+      await _waitRaw(M5Repl.accepted, timeout);
+      if (!waitForResult) return null;
+      await _waitRaw((b) => M5Repl.result(b) != null, timeout);
+      return M5Repl.result(_raw);
+    });
+    _lock = job.then((_) {}, onError: (_) {});
+    return job;
+  }
+
+  /// קורא ערך חיישן שמודפס כ-ROBOKEFF_VALUE:<ערך>.
+  Future<String?> readValue(String expr) async {
+    final r = await _exec('import rcu\nimport sensor\nimport motor\nprint("ROBOKEFF_VALUE:" + str($expr))\n', waitForResult: true);
+    final m = RegExp(r'ROBOKEFF_VALUE:(\S+)').firstMatch(r?.stdout ?? '');
+    return m?.group(1);
+  }
+
+  Future<String?> readDistance() => readValue('sensor.GetHCSR04Data(1)');
+  Future<String?> readTilt(int axis) => readValue('sensor.GetTiltAxis(1, $axis)');
+
+  // ================= פקודות =================
+
+  void _requireMotion() {
+    if (!motionEnabled) throw PendingHardwareVerification('תנועה פיזית כבויה — מדליקים בלוח הניהול אחרי בדיקה');
+  }
+
+  Duration _bounded(Duration d) => d > const Duration(seconds: 2) ? const Duration(seconds: 2) : d;
+
+  @override
+  Future<void> drive(double speed, {Duration maxDuration = const Duration(milliseconds: 1200)}) async {
+    _requireMotion();
+    final gen = _stopGeneration;
+    final (m1, m2) = config.toPorts(speed, speed);
+    _log('drive M1=$m1 M2=$m2');
+    if (gen != _stopGeneration) return;
+    await _exec(M5Repl.timedMotors(m1, m2, _bounded(maxDuration).inMilliseconds / 1000));
+  }
+
+  /// פנייה במקום: ימינה = שמאל קדימה, ימין אחורה (כמו "Turn Center Right M1 30 M2 -30").
+  @override
+  Future<void> turn(double direction, {Duration maxDuration = const Duration(milliseconds: 1200)}) async {
+    _requireMotion();
+    final gen = _stopGeneration;
+    final d = direction.clamp(-1, 1).toDouble();
+    final (m1, m2) = config.toPorts(d, -d);
+    _log('turn M1=$m1 M2=$m2');
+    if (gen != _stopGeneration) return;
+    await _exec(M5Repl.timedMotors(m1, m2, _bounded(maxDuration).inMilliseconds / 1000));
+  }
+
+  /// בדיקת מנוע בודד (מסך בדיקות, גלגלים באוויר).
+  Future<void> testMotor(int port, int speed, {double seconds = 1}) async {
+    _requireMotion();
+    final s = speed.clamp(-M5MotorConfig.maxSpeed, M5MotorConfig.maxSpeed);
+    await _exec(M5Repl.timedMotors(port == 1 ? s : 0, port == 2 ? s : 0, seconds.clamp(0.1, 2)));
+  }
+
+  /// עצירה: קודמת לכל דבר. מבטלת פקודות שממתינות, קוטעת תוכנית ושולחת עצירה מלאה.
+  @override
+  Future<void> stop() async {
+    _stopGeneration++;
+    if (_char == null) return;
+    _log('STOP');
+    _lock = Future.value(); // פקודות שממתינות בתור כבר לא רלוונטיות
+    _programRunning = true; // מכריח Ctrl-C לפני תוכנית העצירה
+    await _exec(M5Repl.stopAll, timeout: const Duration(seconds: 4));
+  }
+
+  @override
+  Future<void> setLight(int r, int g, int b) => _exec(M5Repl.led(M5Repl.ledCode(r, g, b)));
+  @override
+  Future<void> playSound(int tone) => _exec(M5Repl.tone(tone.clamp(200, 4000), 200));
+  Future<void> showText(String t) => _exec(M5Repl.screenText(t));
+
+  // ================= ניתוק =================
+
   Future<void> _lost() async {
-    _heartbeat?.cancel();
     _char = null;
+    _replReady = false;
+    _programRunning = false;
     onLinkLost?.call();
     if (_userClosed) return;
+    _log('החיבור נותק — המנועים בבקר עוצרים בסוף התוכנית הנוכחית');
     for (var i = 0; i < 3; i++) {
       _set(LinkState.connecting, 'החיבור נותק. מתחברים מחדש (${i + 1}/3)…');
       await Future<void>.delayed(Duration(milliseconds: 800 << i));
@@ -188,8 +355,10 @@ class M5BleController extends RobotController {
 
   @override
   Future<void> disconnect() async {
+    try {
+      await stop().timeout(const Duration(seconds: 3));
+    } catch (_) {}
     _userClosed = true;
-    _heartbeat?.cancel();
     await _rx?.cancel();
     await _conn?.cancel();
     try {
@@ -198,20 +367,6 @@ class M5BleController extends RobotController {
     _char = null;
     _set(LinkState.disconnected, 'Bluetooth נותק');
   }
-
-  // ---- ממתין לאימות חומרה ----
-  @override
-  Future<void> drive(double speed, {Duration maxDuration = const Duration(milliseconds: 1200)}) =>
-      throw PendingHardwareVerification('drive');
-  @override
-  Future<void> turn(double direction, {Duration maxDuration = const Duration(milliseconds: 1200)}) =>
-      throw PendingHardwareVerification('turn');
-  @override
-  Future<void> stop() => throw PendingHardwareVerification('stop');
-  @override
-  Future<void> setLight(int r, int g, int b) => throw PendingHardwareVerification('setLight');
-  @override
-  Future<void> playSound(int tone) => throw PendingHardwareVerification('playSound');
 
   @override
   void dispose() {

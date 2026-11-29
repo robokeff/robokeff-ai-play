@@ -1,0 +1,201 @@
+import 'dart:async';
+import 'dart:typed_data';
+import 'dart:ui' show Size;
+
+import 'package:camera/camera.dart';
+import 'package:google_mlkit_barcode_scanning/google_mlkit_barcode_scanning.dart';
+import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
+import 'package:google_mlkit_pose_detection/google_mlkit_pose_detection.dart';
+import 'package:hand_landmarker/hand_landmarker.dart';
+
+import '../gesture_rules/gesture.dart';
+import 'camera_rules.dart';
+
+/// תוצאה מכל מסגרת: הכוונה + מידע לציור על המסך.
+class VisionResult {
+  final Gesture gesture;
+  final List<Pt>? hand; // 21 נקודות (0..1)
+  final String detail; // טקסט קצר לילד
+  final bool jumped;
+  const VisionResult(this.gesture, {this.hand, this.detail = '', this.jumped = false});
+}
+
+/// מצלמה אחת לכל המצבים. הכול על המכשיר — אין שמירה ואין שליחה של תמונות.
+class VisionHub {
+  CameraController? controller;
+  CameraMode mode = CameraMode.hand;
+  bool frontCamera = true;
+  final _out = StreamController<VisionResult>.broadcast();
+  Stream<VisionResult> get results => _out.stream;
+  bool get ready => controller?.value.isInitialized ?? false;
+
+  HandLandmarkerPlugin? _hand;
+  StreamSubscription<List<Hand>>? _handSub;
+  FaceDetector? _face;
+  PoseDetector? _pose;
+  BarcodeScanner? _cards;
+  final jump = JumpDetector();
+  bool _busy = false;
+  DateTime _last = DateTime.fromMillisecondsSinceEpoch(0);
+
+  Future<void> start() async {
+    final cams = await availableCameras();
+    if (cams.isEmpty) throw Exception('לא נמצאה מצלמה');
+    final cam = cams.firstWhere((c) => c.lensDirection == CameraLensDirection.front, orElse: () => cams.first);
+    frontCamera = cam.lensDirection == CameraLensDirection.front;
+    final c = CameraController(cam, ResolutionPreset.medium, enableAudio: false, imageFormatGroup: ImageFormatGroup.yuv420);
+    await c.initialize();
+    controller = c;
+
+    _hand = HandLandmarkerPlugin.create(numHands: 1, minHandDetectionConfidence: 0.6, delegate: HandLandmarkerDelegate.cpu);
+    _handSub = _hand!.landmarkStream.listen((list) {
+      if (mode != CameraMode.hand) return;
+      final lm = list.isEmpty ? null : list.first.landmarks.map((l) => Pt(l.x, l.y)).toList();
+      final g = HandClassifier(mirrored: frontCamera).classify(lm);
+      _out.add(VisionResult(g, hand: lm, detail: lm == null ? 'לא רואים יד' : ''));
+    });
+
+    await c.startImageStream(_onFrame);
+  }
+
+  void setMode(CameraMode m) {
+    mode = m;
+    _busy = false;
+  }
+
+  Future<void> _onFrame(CameraImage image) async {
+    final now = DateTime.now();
+    if (now.difference(_last).inMilliseconds < 80 || _busy) return;
+    _last = now;
+    final c = controller;
+    if (c == null) return;
+    try {
+      switch (mode) {
+        case CameraMode.hand:
+          _hand?.processFrame(image, c.description.sensorOrientation);
+        case CameraMode.color:
+          final (r, g, b) = centerColor(_yuv(image));
+          final col = classifyColor(r, g, b);
+          _out.add(VisionResult(colorToGesture(col), detail: _colorName(col)));
+        case CameraMode.ball:
+          final ball = findBall(_yuv(image));
+          _out.add(VisionResult(ballToGesture(ball, mirrored: frontCamera), detail: ball == null ? 'לא רואים כדור' : 'כדור!'));
+        case CameraMode.face:
+        case CameraMode.expressions:
+          _busy = true;
+          _face ??= FaceDetector(options: FaceDetectorOptions(enableClassification: true, performanceMode: FaceDetectorMode.fast));
+          final faces = await _face!.processImage(_input(image, c));
+          if (faces.isEmpty) {
+            _out.add(const VisionResult(Gesture.none, detail: 'לא רואים פנים'));
+          } else {
+            final f = faces.first;
+            final g = mode == CameraMode.face
+                ? classifyFace(roll: f.headEulerAngleZ ?? 0, pitch: f.headEulerAngleX ?? 0, mirrored: frontCamera)
+                : classifyExpression(smile: f.smilingProbability, leftEye: f.leftEyeOpenProbability, rightEye: f.rightEyeOpenProbability);
+            _out.add(VisionResult(g, detail: 'רואים פנים'));
+          }
+        case CameraMode.pose:
+        case CameraMode.jump:
+          _busy = true;
+          _pose ??= PoseDetector(options: PoseDetectorOptions(mode: PoseDetectionMode.stream));
+          final poses = await _pose!.processImage(_input(image, c));
+          if (poses.isEmpty) {
+            _out.add(const VisionResult(Gesture.none, detail: 'לא רואים גוף'));
+          } else {
+            final p = poses.first.landmarks;
+            Pt? pt(PoseLandmarkType t) => p[t] == null ? null : Pt(p[t]!.x, p[t]!.y);
+            final ls = pt(PoseLandmarkType.leftShoulder), rs = pt(PoseLandmarkType.rightShoulder);
+            if (mode == CameraMode.pose) {
+              _out.add(VisionResult(
+                classifyPose(lWrist: pt(PoseLandmarkType.leftWrist), rWrist: pt(PoseLandmarkType.rightWrist), lShoulder: ls, rShoulder: rs, mirrored: frontCamera),
+                detail: 'רואים גוף',
+              ));
+            } else {
+              final lh = pt(PoseLandmarkType.leftHip), rh = pt(PoseLandmarkType.rightHip);
+              if (ls != null && rs != null && lh != null && rh != null) {
+                final jumped = jump.update(hipY: (lh.y + rh.y) / 2, shoulderWidth: (ls.x - rs.x).abs());
+                _out.add(VisionResult(jumped ? Gesture.openHand : Gesture.none, detail: 'קפיצות: ${jump.jumps}', jumped: jumped));
+              }
+            }
+          }
+        case CameraMode.cards:
+          _busy = true;
+          _cards ??= BarcodeScanner(formats: [BarcodeFormat.qrCode]);
+          final codes = await _cards!.processImage(_input(image, c));
+          final g = codes.isEmpty ? Gesture.none : cardToGesture(codes.first.rawValue);
+          _out.add(VisionResult(g, detail: codes.isEmpty ? 'מחפשים כרטיס' : (g == Gesture.none ? 'זה לא כרטיס Robokeff' : 'כרטיס!')));
+      }
+    } catch (_) {
+      // מסגרת שנכשלה — מדלגים
+    } finally {
+      _busy = false;
+    }
+  }
+
+  static String _colorName(CardColor c) => switch (c) {
+        CardColor.green => 'ירוק',
+        CardColor.red => 'אדום',
+        CardColor.blue => 'כחול',
+        CardColor.yellow => 'צהוב',
+        CardColor.none => 'לא רואים צבע ברור',
+      };
+
+  static YuvFrame _yuv(CameraImage i) {
+    final y = i.planes[0], u = i.planes[1], v = i.planes[2];
+    return YuvFrame(i.width, i.height, y.bytes, u.bytes, v.bytes,
+        yRow: y.bytesPerRow, uvRow: u.bytesPerRow, uvPixel: u.bytesPerPixel ?? 1);
+  }
+
+  /// YUV420 (3 מישורים) → NV21 בשביל ML Kit.
+  static Uint8List toNv21(CameraImage i) {
+    final w = i.width, h = i.height;
+    final out = Uint8List(w * h + 2 * ((w + 1) ~/ 2) * ((h + 1) ~/ 2));
+    final y = i.planes[0];
+    var o = 0;
+    for (var row = 0; row < h; row++) {
+      out.setRange(o, o + w, y.bytes, row * y.bytesPerRow);
+      o += w;
+    }
+    final u = i.planes[1], v = i.planes[2];
+    final ps = u.bytesPerPixel ?? 1;
+    for (var row = 0; row < h ~/ 2; row++) {
+      for (var col = 0; col < w ~/ 2; col++) {
+        final idx = row * u.bytesPerRow + col * ps;
+        out[o++] = v.bytes[idx];
+        out[o++] = u.bytes[idx];
+      }
+    }
+    return out;
+  }
+
+  static InputImage _input(CameraImage i, CameraController c) {
+    final rotation = InputImageRotationValue.fromRawValue(c.description.sensorOrientation) ?? InputImageRotation.rotation0deg;
+    return InputImage.fromBytes(
+      bytes: toNv21(i),
+      metadata: InputImageMetadata(size: Size(i.width.toDouble(), i.height.toDouble()), rotation: rotation, format: InputImageFormat.nv21, bytesPerRow: i.width),
+    );
+  }
+
+  Future<void> stop() async {
+    final c = controller;
+    controller = null;
+    try {
+      if (c != null && c.value.isStreamingImages) await c.stopImageStream();
+    } catch (_) {}
+    await _handSub?.cancel();
+    _hand?.dispose();
+    _hand = null;
+    await _face?.close();
+    await _pose?.close();
+    await _cards?.close();
+    _face = null;
+    _pose = null;
+    _cards = null;
+    await c?.dispose();
+  }
+
+  void dispose() {
+    stop();
+    _out.close();
+  }
+}

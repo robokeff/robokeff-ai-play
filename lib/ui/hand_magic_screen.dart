@@ -10,12 +10,14 @@ import '../gesture_rules/gesture.dart';
 import '../gesture_rules/gesture_engine.dart';
 import '../main.dart';
 import '../robot_transport/robot_controller.dart';
-import '../vision/hand_tracker.dart';
+import '../vision/camera_rules.dart';
+import '../vision/vision_hub.dart';
 import 'theme.dart';
 
 class HandMagicScreen extends StatefulWidget {
   final bool useM5;
-  const HandMagicScreen({super.key, required this.useM5});
+  final CameraMode mode;
+  const HandMagicScreen({super.key, required this.useM5, this.mode = CameraMode.hand});
   @override
   State<HandMagicScreen> createState() => _HandMagicScreenState();
 }
@@ -23,10 +25,11 @@ class HandMagicScreen extends StatefulWidget {
 class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingObserver {
   final robot = VirtualRobot();
   late final game = HandMagicGame(robot);
-  final tracker = HandTracker();
+  final tracker = VisionHub();
   late final GestureEngine engine;
-  final classifier = const HandClassifier();
-  StreamSubscription<List<Pt>?>? _handSub;
+  late CameraMode _mode = widget.mode;
+  String _detail = '';
+  StreamSubscription<VisionResult>? _handSub;
   Timer? _loop;
   DateTime _lastTick = DateTime.now();
   List<Pt>? _hand;
@@ -53,10 +56,23 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
       return;
     }
     try {
+      tracker.setMode(_mode);
       await tracker.start();
-      _handSub = tracker.hands.listen((lm) {
-        _hand = lm;
-        _gesture = HandClassifier(mirrored: tracker.frontCamera).classify(lm);
+      _handSub = tracker.results.listen((r) {
+        _hand = r.hand;
+        _detail = r.detail;
+        if (_mode == CameraMode.jump) {
+          // קפיצה = דהירה קצרה, ישירות (אירוע חד־פעמי ולא מחווה מתמשכת)
+          if (r.jumped && !_emergency) {
+            robot.drive(1, maxDuration: const Duration(milliseconds: 700));
+            if (widget.useM5) _sendJump();
+            _gesture = Gesture.openHand;
+          } else {
+            _gesture = Gesture.none;
+          }
+          return;
+        }
+        _gesture = r.gesture;
         engine.feed(_gesture, DateTime.now());
       });
       if (mounted) setState(() {});
@@ -110,8 +126,29 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
           await app.m5.turn(1);
       }
     } on PendingHardwareVerification {
-      _m5Note ??= 'הבקר מחובר, אבל פקודות התנועה עדיין בבדיקות חומרה. הרובוט על המסך מראה מה היה קורה.';
+      _m5Note ??= 'הבקר מחובר, אבל תנועה פיזית כבויה. מדליקים אותה בלוח הניהול אחרי בדיקה. הרובוט על המסך מראה מה היה קורה.';
     } catch (_) {}
+  }
+
+  Future<void> _sendJump() async {
+    try {
+      await app.m5.drive(1, maxDuration: const Duration(milliseconds: 700));
+    } on PendingHardwareVerification {
+      _m5Note ??= 'הבקר מחובר, אבל תנועה פיזית כבויה. מדליקים אותה בלוח הניהול אחרי בדיקה.';
+    } catch (_) {}
+  }
+
+  void _setMode(CameraMode m) {
+    engine.forceStop(DateTime.now());
+    robot.stop();
+    if (widget.useM5) _sendToM5(RobotCommand.stop);
+    setState(() {
+      _mode = m;
+      _hand = null;
+      _gesture = Gesture.none;
+      _detail = '';
+    });
+    tracker.setMode(m);
   }
 
   void _emergencyStop() {
@@ -150,20 +187,24 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     super.dispose();
   }
 
-  String get _gestureText => switch (_gesture) {
-        Gesture.openHand => 'יד פתוחה ← קדימה',
-        Gesture.fist => 'אגרוף ← עצור',
-        Gesture.handLeft => 'יד שמאלה ← פנייה',
-        Gesture.handRight => 'יד ימינה ← פנייה',
-        Gesture.none => _hand == null ? 'הראו יד למצלמה' : 'יד זוהתה…',
-      };
+  String get _gestureText {
+    final action = switch (_gesture) {
+      Gesture.openHand => 'קדימה',
+      Gesture.fist => 'עצור',
+      Gesture.handLeft => 'שמאלה',
+      Gesture.handRight => 'ימינה',
+      Gesture.none => '',
+    };
+    if (action.isEmpty) return _detail.isEmpty ? cameraModes[_mode]!.hint : '$_detail · ${cameraModes[_mode]!.hint}';
+    return '${_detail.isEmpty ? cameraModes[_mode]!.name : _detail} ← $action';
+  }
 
   @override
   Widget build(BuildContext context) {
     final cam = tracker.controller;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('קסם הידיים'),
+        title: Text('מצב ${cameraModes[_mode]!.name}'),
         actions: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -173,6 +214,24 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
       ),
       body: SafeArea(
         child: Column(children: [
+          SizedBox(
+            height: 50,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              children: [
+                for (final m in CameraMode.values)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 8),
+                    child: ChoiceChip(
+                      label: Text(cameraModes[m]!.name),
+                      selected: m == _mode,
+                      onSelected: (_) => _setMode(m),
+                    ),
+                  ),
+              ],
+            ),
+          ),
           if (_m5Note != null) _Banner(_m5Note!),
           Expanded(
             flex: 5,

@@ -29,6 +29,17 @@ void main() {
     final p = Player(id: 'k2', name: 'א', color: 0);
     expect(logic.check(p, '1111', now), PinResult.needsNewPin);
   });
+  test('שחקן שנרשם לבד מחכה לאישור', () {
+    final p = Player(id: 'k3', name: 'ב', color: 0, pinHash: hashPin('k3', '4321'), approved: false);
+    expect(PinLogic(PinStore.defaultAdminHash).check(p, '4321', now), PinResult.pending);
+    p.approved = true;
+    expect(PinLogic(PinStore.defaultAdminHash).check(p, '4321', now), PinResult.ok);
+  });
+  test('שחקן מגרסה קודמת נחשב מאושר', () {
+    final p = Player.fromJson({'id': 'x', 'name': 'ג', 'color': 0, 'pinHash': null});
+    expect(p.approved, isTrue);
+    expect(p.entries, 0);
+  });
   test('רק 4 ספרות', () {
     expect(isValidPin('1234'), isTrue);
     expect(isValidPin('123'), isFalse);

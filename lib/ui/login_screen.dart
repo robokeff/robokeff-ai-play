@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../auth/pin_store.dart';
 import '../main.dart';
-import '../update/updater.dart';
 import 'admin_screen.dart';
 import 'mode_screen.dart';
 import 'pin_pad.dart';
@@ -15,126 +14,116 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _checkUpdate());
-  }
-
-  Future<void> _checkUpdate() async {
-    final u = await Updater.check();
-    if (u == null || !mounted) return;
-    final go = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('יש עדכון חדש!'),
-        content: Text('${u.name}\n\n${u.notes}'.trim()),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('אחר כך')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('לעדכן עכשיו')),
-        ],
-      ),
-    );
-    if (go == true) await Updater.install(u);
-  }
-
   void _openPin(Player? p) {
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => _PinScreen(player: p))).then((_) => setState(() {}));
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => PinScreen(player: p))).then((_) {
+      if (mounted) setState(() {});
+    });
   }
 
-  Future<void> _addPlayer() async {
+  Future<void> _register() async {
     final name = await askName(context);
     if (name == null) return;
     final color = RK.playerColors[app.pins.players.length % RK.playerColors.length];
-    final p = await app.pins.addPlayer(name, color);
+    final p = await app.pins.addPlayer(name, color, approved: false);
     if (mounted) _openPin(p);
   }
 
   @override
   Widget build(BuildContext context) {
     final players = app.pins.players;
+    final wide = MediaQuery.sizeOf(context).width > 600;
     return Scaffold(
+      appBar: AppBar(),
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 32, 24, 16),
-          child: Column(
-            children: [
-              const RobotAvatar(color: RK.blue, size: 72),
-              const SizedBox(height: 12),
-              const Text('מי משחק היום?', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 4),
-              Text(players.isEmpty ? 'הוסיפו את השחקן הראשון' : 'בחרו את הרובוט שלכם',
-                  style: const TextStyle(fontSize: 17, color: RK.muted)),
-              const SizedBox(height: 24),
-              Expanded(
-                child: GridView.count(
-                  crossAxisCount: 2,
-                  mainAxisSpacing: 14,
-                  crossAxisSpacing: 14,
-                  children: [
-                    for (final p in players)
-                      Material(
-                        color: RK.navy,
-                        borderRadius: BorderRadius.circular(26),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(26),
-                          onTap: () => _openPin(p),
-                          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                            RobotAvatar(color: Color(p.color)),
-                            const SizedBox(height: 10),
-                            Text(p.name, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
-                          ]),
-                        ),
-                      ),
-                  ],
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+          child: Column(children: [
+            const RobotAvatar(color: RK.blue, size: 64),
+            const SizedBox(height: 10),
+            const FittedBox(child: Text('מי משחק היום?', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800))),
+            Text(players.isEmpty ? 'הירשמו, והמנהל יאשר אתכם' : 'בחרו את הרובוט שלכם', style: const TextStyle(fontSize: 16, color: RK.muted)),
+            const SizedBox(height: 16),
+            Expanded(
+              child: GridView.builder(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: wide ? 4 : 2,
+                  mainAxisSpacing: 12,
+                  crossAxisSpacing: 12,
+                  childAspectRatio: 0.95,
                 ),
+                itemCount: players.length,
+                itemBuilder: (context, i) {
+                  final p = players[i];
+                  return Material(
+                    color: RK.navy,
+                    borderRadius: BorderRadius.circular(24),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(24),
+                      onTap: () => _openPin(p),
+                      child: Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                          Flexible(child: FittedBox(child: RobotAvatar(color: Color(p.color)))),
+                          const SizedBox(height: 8),
+                          FittedBox(child: Text(p.name, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700))),
+                          if (!p.approved)
+                            const Padding(
+                              padding: EdgeInsets.only(top: 4),
+                              child: Text('ממתין לאישור', style: TextStyle(fontSize: 13, color: RK.orange)),
+                            ),
+                        ]),
+                      ),
+                    ),
+                  );
+                },
               ),
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(56), foregroundColor: Colors.white),
-                onPressed: _addPlayer,
-                child: const Text('+ שחקן חדש', style: TextStyle(fontSize: 17)),
-              ),
-              TextButton(onPressed: () => _openPin(null), child: const Text('כניסת מנהל', style: TextStyle(color: RK.muted))),
-            ],
-          ),
+            ),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(54), foregroundColor: Colors.white),
+              onPressed: _register,
+              child: const Text('+ הרשמה של שחקן חדש', style: TextStyle(fontSize: 17)),
+            ),
+            TextButton(onPressed: () => _openPin(null), child: const Text('כניסת מנהל', style: TextStyle(color: RK.muted, fontSize: 16))),
+          ]),
         ),
       ),
     );
   }
 }
 
-Future<String?> askName(BuildContext context) async {
-  final ctl = TextEditingController();
+Future<String?> askName(BuildContext context, {String title = 'איך קוראים לך?', String initial = ''}) async {
+  final ctl = TextEditingController(text: initial);
   final name = await showDialog<String>(
     context: context,
     builder: (c) => AlertDialog(
-      title: const Text('איך קוראים לך?'),
+      title: Text(title),
       content: TextField(controller: ctl, autofocus: true, maxLength: 16, decoration: const InputDecoration(hintText: 'שם')),
       actions: [
         TextButton(onPressed: () => Navigator.pop(c), child: const Text('ביטול')),
-        FilledButton(onPressed: () => Navigator.pop(c, ctl.text.trim()), child: const Text('המשך')),
+        FilledButton(onPressed: () => Navigator.pop(c, ctl.text.trim()), child: const Text('שמירה')),
       ],
     ),
   );
   return (name == null || name.isEmpty) ? null : name;
 }
 
-/// מסך קוד: [player] = null → כניסת מנהל.
-class _PinScreen extends StatefulWidget {
+/// מסך קוד. [player] = null → כניסת מנהל. [setFor] → המנהל קובע קוד לשחקן.
+class PinScreen extends StatefulWidget {
   final Player? player;
-  const _PinScreen({required this.player});
+  final bool adminSetsPin;
+  const PinScreen({super.key, required this.player, this.adminSetsPin = false});
   @override
-  State<_PinScreen> createState() => _PinScreenState();
+  State<PinScreen> createState() => _PinScreenState();
 }
 
-class _PinScreenState extends State<_PinScreen> {
-  String? _firstNewPin; // לבחירת קוד חדש: מקלידים פעמיים
+class _PinScreenState extends State<PinScreen> {
+  String? _firstNewPin; // בחירת קוד חדש: מקלידים פעמיים
 
-  bool get _choosing => widget.player != null && widget.player!.pinHash == null;
+  bool get _choosing => widget.player != null && (widget.adminSetsPin || widget.player!.pinHash == null);
 
   void _goAdmin() => Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const AdminScreen()));
 
-  Future<String?> _onPin(String pin) async {
+  Future<PinReply?> _onPin(String pin) async {
     final p = widget.player;
     final logic = app.pins.logic;
     if (p == null) {
@@ -142,56 +131,94 @@ class _PinScreenState extends State<_PinScreen> {
         _goAdmin();
         return null;
       }
-      return 'קוד מנהל לא נכון';
+      return const PinReply.error('קוד מנהל לא נכון');
     }
     if (_choosing) {
-      if (logic.isAdmin(pin)) return 'בחרו קוד אחר';
+      if (logic.isAdmin(pin)) return const PinReply.error('את הקוד הזה אי אפשר. בחרו קוד אחר');
       if (_firstNewPin == null) {
         setState(() => _firstNewPin = pin);
-        return 'מעולה! הקישו שוב לאישור';
+        return const PinReply.info('מעולה! הקישו את אותו קוד שוב לאישור');
       }
       if (_firstNewPin != pin) {
         setState(() => _firstNewPin = null);
-        return 'הקודים לא זהים. מתחילים מחדש';
+        return const PinReply.error('הקודים לא זהים. מתחילים מחדש');
       }
       await app.pins.setPin(p, pin);
-      _enter(p);
+      if (!mounted) return null;
+      if (widget.adminSetsPin) {
+        Navigator.pop(context, true);
+        return null;
+      }
+      if (!p.approved) {
+        _waitingForApproval();
+        return null;
+      }
+      await _enter(p);
       return null;
     }
     switch (logic.check(p, pin, DateTime.now())) {
       case PinResult.ok:
-        _enter(p);
+        await _enter(p);
         return null;
       case PinResult.admin:
         _goAdmin();
         return null;
+      case PinResult.pending:
+        _waitingForApproval();
+        return null;
       case PinResult.wrong:
-        return 'אופס, לא נכון. נסו שוב!';
+        return const PinReply.error('אופס, לא נכון. נסו שוב!');
       case PinResult.locked:
-        return 'יותר מדי ניסיונות. חכו דקה או קראו למורה';
+        return const PinReply.error('יותר מדי ניסיונות. חכו דקה או קראו למנהל');
       case PinResult.needsNewPin:
         setState(() {});
-        return 'בחרו קוד חדש';
+        return const PinReply.info('בחרו קוד חדש של 4 ספרות');
     }
   }
 
-  void _enter(Player p) {
+  void _waitingForApproval() {
+    showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('נרשמת! 🎉'),
+        content: const Text('הקוד נשמר. עכשיו המנהל צריך לאשר אותך, ואז אפשר להיכנס עם הקוד.'),
+        actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('הבנתי'))],
+      ),
+    ).then((_) {
+      if (mounted) Navigator.pop(context);
+    });
+  }
+
+  Future<void> _enter(Player p) async {
     app.current = p;
+    await app.pins.countEntry(p);
+    if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const ModeScreen()), (r) => r.isFirst);
   }
 
   @override
   Widget build(BuildContext context) {
     final p = widget.player;
+    final String title, subtitle;
+    if (p == null) {
+      title = 'כניסת מנהל';
+      subtitle = 'הקישו קוד מנהל';
+    } else if (widget.adminSetsPin) {
+      title = 'קוד חדש ל${p.name}';
+      subtitle = 'הקישו 4 ספרות';
+    } else {
+      title = 'שלום ${p.name}!';
+      subtitle = _choosing ? 'בחרו קוד סודי של 4 ספרות' : 'הקישו את הקוד הסודי שלכם';
+    }
     return Scaffold(
       appBar: AppBar(),
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           child: PinPad(
-            header: RobotAvatar(color: p == null ? RK.orange : Color(p.color), size: 84),
-            title: p == null ? 'כניסת מנהל' : 'שלום ${p.name}!',
-            subtitle: p == null ? 'הקישו קוד מנהל' : (_choosing ? 'בחרו קוד סודי של 4 ספרות' : 'הקישו את הקוד הסודי שלכם'),
+            header: RobotAvatar(color: p == null ? RK.orange : Color(p.color), size: 76),
+            title: title,
+            subtitle: subtitle,
             onComplete: _onPin,
           ),
         ),

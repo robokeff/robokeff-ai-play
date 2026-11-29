@@ -51,19 +51,19 @@ jobs:
         run: flutter build apk --release --build-number=${{ github.run_number }} --build-name=0.1.${{ github.run_number }}
 
       - name: Rename
-        run: cp build/app/outputs/flutter-apk/app-release.apk Robokeff-AI-Play-${{ github.run_number }}.apk
+        run: cp build/app/outputs/flutter-apk/app-release.apk Aikeff-${{ github.run_number }}.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Robokeff-AI-Play-${{ github.run_number }}
-          path: Robokeff-AI-Play-${{ github.run_number }}.apk
+          name: Aikeff-${{ github.run_number }}
+          path: Aikeff-${{ github.run_number }}.apk
 
       - name: Publish release (the app checks this for updates)
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Robokeff AI Play — גרסה 0.1.${{ github.run_number }}
+          name: Aikeff — גרסה 0.1.${{ github.run_number }}
           body: ${{ github.event.head_commit.message }}
-          files: Robokeff-AI-Play-${{ github.run_number }}.apk
+          files: Aikeff-${{ github.run_number }}.apk
           make_latest: true

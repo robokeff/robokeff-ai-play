@@ -1,0 +1,212 @@
+import 'dart:math' as math;
+
+import '../gesture_rules/gesture.dart';
+
+/// מצבי מצלמה. כל מצב מוציא אותן "כוונות" כמו היד:
+/// openHand = קדימה, fist = עצור, handLeft/handRight = פנייה.
+enum CameraMode { hand, face, expressions, pose, jump, color, cards, ball }
+
+class CameraModeInfo {
+  final String name;
+  final String hint;
+  final List<(String, String)> rules; // מה רואים → מה הרובוט עושה
+  const CameraModeInfo(this.name, this.hint, this.rules);
+}
+
+const cameraModes = <CameraMode, CameraModeInfo>{
+  CameraMode.hand: CameraModeInfo('יד', 'הראו כף יד למצלמה', [('יד פתוחה', 'קדימה'), ('אגרוף', 'עצור'), ('יד בצד', 'פנייה')]),
+  CameraMode.face: CameraModeInfo('פנים', 'הסתכלו למצלמה', [('ראש ישר', 'קדימה'), ('הטיית ראש לצד', 'פנייה'), ('הסתכלות למטה', 'עצור')]),
+  CameraMode.expressions: CameraModeInfo('הבעות', 'חייכו למצלמה', [('חיוך', 'קדימה'), ('עיניים עצומות', 'עצור'), ('קריצה', 'פנייה')]),
+  CameraMode.pose: CameraModeInfo('גוף', 'עמדו רחוק כך שכל פלג הגוף העליון בתמונה', [('שתי ידיים למעלה', 'קדימה'), ('יד אחת לצד', 'פנייה'), ('ידיים למטה', 'עצור')]),
+  CameraMode.jump: CameraModeInfo('קפיצה', 'עמדו רחוק וקפצו במקום', [('קפיצה', 'דהירה קצרה'), ('עומדים', 'עצור')]),
+  CameraMode.color: CameraModeInfo('צבעים', 'הראו כרטיס צבעוני במרכז המסך', [('ירוק', 'קדימה'), ('אדום', 'עצור'), ('כחול', 'שמאלה'), ('צהוב', 'ימינה')]),
+  CameraMode.cards: CameraModeInfo('כרטיסים', 'הראו כרטיס Robokeff עם קוד QR', [('כרטיס קדימה', 'קדימה'), ('כרטיס עצור', 'עצור'), ('כרטיס ימינה/שמאלה', 'פנייה')]),
+  CameraMode.ball: CameraModeInfo('כדור', 'הראו כדור כתום או אדום', [('כדור באמצע', 'קדימה'), ('כדור בצד', 'פנייה'), ('כדור קרוב מאוד', 'עצור')]),
+};
+
+// ---------------- צבע ----------------
+
+/// YUV (BT.601) → RGB, 0..255.
+(int, int, int) yuvToRgb(int y, int u, int v) {
+  final c = y - 16, d = u - 128, e = v - 128;
+  int clamp(double x) => x < 0 ? 0 : (x > 255 ? 255 : x.round());
+  return (clamp(1.164 * c + 1.596 * e), clamp(1.164 * c - 0.392 * d - 0.813 * e), clamp(1.164 * c + 2.017 * d));
+}
+
+/// גוון (0..360), רוויה ובהירות (0..1).
+(double, double, double) rgbToHsv(int r, int g, int b) {
+  final rf = r / 255, gf = g / 255, bf = b / 255;
+  final mx = math.max(rf, math.max(gf, bf)), mn = math.min(rf, math.min(gf, bf));
+  final d = mx - mn;
+  var h = 0.0;
+  if (d > 0) {
+    if (mx == rf) {
+      h = 60 * (((gf - bf) / d) % 6);
+    } else if (mx == gf) {
+      h = 60 * ((bf - rf) / d + 2);
+    } else {
+      h = 60 * ((rf - gf) / d + 4);
+    }
+  }
+  if (h < 0) h += 360;
+  return (h, mx == 0 ? 0 : d / mx, mx);
+}
+
+enum CardColor { none, red, yellow, green, blue }
+
+CardColor classifyColor(int r, int g, int b) {
+  final (h, s, v) = rgbToHsv(r, g, b);
+  if (s < 0.35 || v < 0.2) return CardColor.none;
+  if (h < 18 || h >= 335) return CardColor.red;
+  if (h >= 40 && h < 70) return CardColor.yellow;
+  if (h >= 75 && h < 165) return CardColor.green;
+  if (h >= 190 && h < 255) return CardColor.blue;
+  return CardColor.none;
+}
+
+Gesture colorToGesture(CardColor c) => switch (c) {
+      CardColor.green => Gesture.openHand,
+      CardColor.red => Gesture.fist,
+      CardColor.blue => Gesture.handLeft,
+      CardColor.yellow => Gesture.handRight,
+      CardColor.none => Gesture.none,
+    };
+
+/// תמונת YUV420 מינימלית (לא תלויה ב-camera) כדי שאפשר לבדוק אותה.
+class YuvFrame {
+  final int width, height;
+  final List<int> y, u, v;
+  final int yRow, uvRow, uvPixel;
+  const YuvFrame(this.width, this.height, this.y, this.u, this.v, {required this.yRow, required this.uvRow, required this.uvPixel});
+
+  (int, int, int) rgbAt(int x, int yy) {
+    final yi = yy * yRow + x;
+    final ci = (yy >> 1) * uvRow + (x >> 1) * uvPixel;
+    return yuvToRgb(y[yi], u[ci], v[ci]);
+  }
+}
+
+/// ממוצע צבע במרכז התמונה (40% מהרוחב והגובה), בדגימה דלילה.
+(int, int, int) centerColor(YuvFrame f, {double box = 0.4, int step = 6}) {
+  final x0 = (f.width * (1 - box) / 2).round(), x1 = (f.width * (1 + box) / 2).round();
+  final y0 = (f.height * (1 - box) / 2).round(), y1 = (f.height * (1 + box) / 2).round();
+  var r = 0, g = 0, b = 0, n = 0;
+  for (var yy = y0; yy < y1; yy += step) {
+    for (var x = x0; x < x1; x += step) {
+      final (pr, pg, pb) = f.rgbAt(x, yy);
+      r += pr;
+      g += pg;
+      b += pb;
+      n++;
+    }
+  }
+  return n == 0 ? (0, 0, 0) : (r ~/ n, g ~/ n, b ~/ n);
+}
+
+/// מוצא "כדור" כתום/אדום: מרכז (x 0..1) וגודל (חלק מהתמונה).
+(double, double)? findBall(YuvFrame f, {int step = 8}) {
+  var sx = 0.0, count = 0, total = 0;
+  for (var yy = 0; yy < f.height; yy += step) {
+    for (var x = 0; x < f.width; x += step) {
+      total++;
+      final (r, g, b) = f.rgbAt(x, yy);
+      final (h, s, v) = rgbToHsv(r, g, b);
+      if (s > 0.5 && v > 0.3 && (h < 35 || h > 340)) {
+        sx += x;
+        count++;
+      }
+    }
+  }
+  if (total == 0 || count / total < 0.01) return null;
+  return (sx / count / f.width, count / total);
+}
+
+Gesture ballToGesture((double, double)? ball, {bool mirrored = true}) {
+  if (ball == null) return Gesture.none;
+  var (cx, area) = ball;
+  if (mirrored) cx = 1 - cx;
+  if (area > 0.18) return Gesture.fist;
+  if (cx < 0.35) return Gesture.handLeft;
+  if (cx > 0.65) return Gesture.handRight;
+  return Gesture.openHand;
+}
+
+// ---------------- פנים ----------------
+
+/// [roll] הטיית ראש בעלות (headEulerAngleZ), [pitch] הרמה/הורדה (X).
+Gesture classifyFace({required double roll, required double pitch, bool mirrored = true}) {
+  final r = mirrored ? -roll : roll;
+  if (pitch < -15) return Gesture.fist; // מסתכלים למטה
+  if (r > 15) return Gesture.handRight;
+  if (r < -15) return Gesture.handLeft;
+  return Gesture.openHand;
+}
+
+Gesture classifyExpression({double? smile, double? leftEye, double? rightEye}) {
+  final l = leftEye ?? 1, r = rightEye ?? 1;
+  if (l < 0.25 && r < 0.25) return Gesture.fist;
+  if (l < 0.25 && r > 0.6) return Gesture.handLeft; // קריצה
+  if (r < 0.25 && l > 0.6) return Gesture.handRight;
+  if ((smile ?? 0) > 0.6) return Gesture.openHand;
+  return Gesture.none;
+}
+
+// ---------------- גוף ----------------
+
+/// נקודות בפיקסלים (y גדל כלפי מטה). מחזיר null חסרים.
+Gesture classifyPose({Pt? lWrist, Pt? rWrist, Pt? lShoulder, Pt? rShoulder, bool mirrored = true}) {
+  if (lShoulder == null || rShoulder == null || lWrist == null || rWrist == null) return Gesture.none;
+  final width = (lShoulder.x - rShoulder.x).abs();
+  if (width < 1) return Gesture.none;
+  final lUp = lWrist.y < lShoulder.y - width * 0.3;
+  final rUp = rWrist.y < rShoulder.y - width * 0.3;
+  if (lUp && rUp) return Gesture.openHand;
+  final lOut = (lWrist.x - lShoulder.x).abs() > width * 1.1 && (lWrist.y - lShoulder.y).abs() < width * 0.6;
+  final rOut = (rWrist.x - rShoulder.x).abs() > width * 1.1 && (rWrist.y - rShoulder.y).abs() < width * 0.6;
+  // "שמאל" של האדם; במצלמה קדמית זה גם השמאל שלו על המסך המשוקף
+  if (lOut && !rOut) return mirrored ? Gesture.handLeft : Gesture.handRight;
+  if (rOut && !lOut) return mirrored ? Gesture.handRight : Gesture.handLeft;
+  return Gesture.fist;
+}
+
+/// מזהה קפיצות לפי גובה הירכיים לאורך זמן.
+class JumpDetector {
+  final double threshold; // יחסית לרוחב הכתפיים
+  double? _baseline;
+  bool _inAir = false;
+  int jumps = 0;
+  JumpDetector({this.threshold = 0.35});
+
+  /// מחזיר true ברגע הנחיתה של קפיצה (פעם אחת לכל קפיצה).
+  bool update({required double hipY, required double shoulderWidth}) {
+    if (shoulderWidth <= 0) return false;
+    final base = _baseline ??= hipY;
+    final rise = (base - hipY) / shoulderWidth;
+    if (!_inAir && rise > threshold) {
+      _inAir = true;
+      return false;
+    }
+    if (_inAir && rise < threshold * 0.4) {
+      _inAir = false;
+      jumps++;
+      return true;
+    }
+    if (!_inAir) _baseline = base * 0.9 + hipY * 0.1; // מתעדכן לאט כשעומדים
+    return false;
+  }
+}
+
+// ---------------- כרטיסים ----------------
+
+/// כרטיס QR: "ROBOKEFF:FORWARD" וכד'.
+Gesture cardToGesture(String? text) {
+  final t = (text ?? '').trim().toUpperCase();
+  if (!t.startsWith('ROBOKEFF:')) return Gesture.none;
+  return switch (t.substring(9)) {
+    'FORWARD' || 'GO' => Gesture.openHand,
+    'STOP' => Gesture.fist,
+    'LEFT' => Gesture.handLeft,
+    'RIGHT' => Gesture.handRight,
+    _ => Gesture.none,
+  };
+}

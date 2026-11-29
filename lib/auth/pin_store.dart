@@ -9,14 +9,22 @@ class Player {
   String name;
   int color;
   String? pinHash; // null = יבחר קוד חדש בכניסה הבאה
-  Player({required this.id, required this.name, required this.color, this.pinHash});
+  bool approved; // שחקן שנרשם לבד מחכה לאישור מנהל
+  int entries; // כמה פעמים נכנס
+  Player({required this.id, required this.name, required this.color, this.pinHash, this.approved = true, this.entries = 0});
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'color': color, 'pinHash': pinHash};
-  factory Player.fromJson(Map<String, dynamic> j) =>
-      Player(id: j['id'] as String, name: j['name'] as String, color: j['color'] as int, pinHash: j['pinHash'] as String?);
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'color': color, 'pinHash': pinHash, 'approved': approved, 'entries': entries};
+  factory Player.fromJson(Map<String, dynamic> j) => Player(
+        id: j['id'] as String,
+        name: j['name'] as String,
+        color: j['color'] as int,
+        pinHash: j['pinHash'] as String?,
+        approved: j['approved'] as bool? ?? true, // שחקנים מגרסה קודמת — מאושרים
+        entries: j['entries'] as int? ?? 0,
+      );
 }
 
-enum PinResult { ok, wrong, locked, admin, needsNewPin }
+enum PinResult { ok, wrong, locked, admin, needsNewPin, pending }
 
 String hashPin(String salt, String pin) => sha256.convert(utf8.encode('robokeff:$salt:$pin')).toString();
 
@@ -43,7 +51,7 @@ class PinLogic {
     if (p.pinHash == null) return PinResult.needsNewPin;
     if (hashPin(p.id, pin) == p.pinHash) {
       _fails.remove(p.id);
-      return PinResult.ok;
+      return p.approved ? PinResult.ok : PinResult.pending;
     }
     final n = (_fails[p.id] ?? 0) + 1;
     _fails[p.id] = n;
@@ -59,7 +67,7 @@ class PinLogic {
 class PinStore {
   /// קוד המנהל ההתחלתי הוא 9985 (נשמר כ-hash). מומלץ לשנות במסך הניהול.
   static final defaultAdminHash = hashPin('admin', '9985');
-  static const _kPlayers = 'players_v1', _kAdmin = 'admin_hash_v1';
+  static const _kPlayers = 'players_v1', _kAdmin = 'admin_hash_v1', _kOpens = 'app_opens_v1';
 
   final SharedPreferences prefs;
   late PinLogic logic;
@@ -78,8 +86,19 @@ class PinStore {
 
   Future<void> _save() => prefs.setString(_kPlayers, jsonEncode(players.map((p) => p.toJson()).toList()));
 
-  Future<Player> addPlayer(String name, int color) async {
-    final p = Player(id: DateTime.now().microsecondsSinceEpoch.toString(), name: name, color: color);
+  /// כמה פעמים נפתחה האפליקציה במכשיר.
+  int get appOpens => prefs.getInt(_kOpens) ?? 0;
+  Future<void> countAppOpen() => prefs.setInt(_kOpens, appOpens + 1);
+  int get totalEntries => players.fold(0, (a, p) => a + p.entries);
+
+  Future<void> countEntry(Player p) async {
+    p.entries++;
+    await _save();
+  }
+
+  /// [approved]: שחקן שהמנהל הוסיף — מאושר מיד. שחקן שנרשם לבד — מחכה לאישור.
+  Future<Player> addPlayer(String name, int color, {bool approved = true}) async {
+    final p = Player(id: DateTime.now().microsecondsSinceEpoch.toString(), name: name, color: color, approved: approved);
     players.add(p);
     await _save();
     return p;
@@ -88,6 +107,16 @@ class PinStore {
   Future<void> setPin(Player p, String pin) async {
     if (!isValidPin(pin)) throw ArgumentError('קוד חייב להיות 4 ספרות');
     p.pinHash = hashPin(p.id, pin);
+    await _save();
+  }
+
+  Future<void> approve(Player p, {bool value = true}) async {
+    p.approved = value;
+    await _save();
+  }
+
+  Future<void> rename(Player p, String name) async {
+    p.name = name;
     await _save();
   }
 

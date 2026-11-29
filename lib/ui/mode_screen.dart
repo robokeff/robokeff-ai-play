@@ -4,6 +4,7 @@ import '../main.dart';
 import 'connect_screen.dart';
 import 'hand_magic_screen.dart';
 import 'theme.dart';
+import '../vision/camera_rules.dart';
 
 class ModeScreen extends StatelessWidget {
   const ModeScreen({super.key});
@@ -44,13 +45,30 @@ class ModeScreen extends StatelessWidget {
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ConnectScreen())),
             ),
             const SizedBox(height: 24),
-            const Text('משחקים', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+            const Text('מצבי מצלמה', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            const Text('בחרו איך שולטים ברובוט הווירטואלי', style: TextStyle(color: RK.muted)),
             const SizedBox(height: 10),
-            const _Soon('קסם הידיים', 'זמין עכשיו', true),
-            const _Soon('קסם הצבעים', 'בקרוב', false),
-            const _Soon('נהג בלי ידיים (פנים)', 'בקרוב', false),
-            const _Soon('קופצים לסיום', 'בקרוב', false),
-            const _Soon('מתכנתים בכרטיסים', 'בקרוב', false),
+            for (final e in cameraModes.entries)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Material(
+                  color: RK.navy,
+                  borderRadius: BorderRadius.circular(16),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => HandMagicScreen(useM5: false, mode: e.key))),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(e.value.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 4),
+                        Text(e.value.rules.map((r) => '${r.$1} ← ${r.$2}').join(' · '), style: const TextStyle(fontSize: 14, color: RK.muted)),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -92,31 +110,6 @@ class _ModeCard extends StatelessWidget {
             ),
           ]),
         ),
-      ),
-    );
-  }
-}
-
-class _Soon extends StatelessWidget {
-  final String title, badge;
-  final bool ready;
-  const _Soon(this.title, this.badge, this.ready);
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        decoration: BoxDecoration(color: RK.navy, borderRadius: BorderRadius.circular(16)),
-        child: Row(children: [
-          Expanded(child: Text(title, style: const TextStyle(fontSize: 17))),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(color: ready ? RK.green : RK.orange, borderRadius: BorderRadius.circular(99)),
-            child: Text(badge, style: const TextStyle(color: RK.night, fontWeight: FontWeight.w700, fontSize: 13)),
-          ),
-        ]),
       ),
     );
   }
