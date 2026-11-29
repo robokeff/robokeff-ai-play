@@ -1,0 +1,386 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:camera/camera.dart';
+import 'package:flutter/material.dart';
+import 'package:permission_handler/permission_handler.dart';
+
+import '../game_engine/hand_magic_game.dart';
+import '../gesture_rules/gesture.dart';
+import '../gesture_rules/gesture_engine.dart';
+import '../main.dart';
+import '../robot_transport/robot_controller.dart';
+import '../vision/hand_tracker.dart';
+import 'theme.dart';
+
+class HandMagicScreen extends StatefulWidget {
+  final bool useM5;
+  const HandMagicScreen({super.key, required this.useM5});
+  @override
+  State<HandMagicScreen> createState() => _HandMagicScreenState();
+}
+
+class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingObserver {
+  final robot = VirtualRobot();
+  late final game = HandMagicGame(robot);
+  final tracker = HandTracker();
+  late final GestureEngine engine;
+  final classifier = const HandClassifier();
+  StreamSubscription<List<Pt>?>? _handSub;
+  Timer? _loop;
+  DateTime _lastTick = DateTime.now();
+  List<Pt>? _hand;
+  Gesture _gesture = Gesture.none;
+  String? _cameraError;
+  String? _m5Note;
+  String? _toast;
+  bool _emergency = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    engine = GestureEngine(mapping: app.mapping, onCommand: _onCommand);
+    app.m5.onLinkLost = () => engine.forceStop(DateTime.now());
+    _startCamera();
+    _loop = Timer.periodic(const Duration(milliseconds: 33), (_) => _tick());
+  }
+
+  Future<void> _startCamera() async {
+    final perm = await Permission.camera.request();
+    if (!perm.isGranted) {
+      setState(() => _cameraError = 'צריך אישור למצלמה כדי לשחק עם הידיים. אפשר בינתיים לשחק עם הכפתורים.');
+      return;
+    }
+    try {
+      await tracker.start();
+      _handSub = tracker.hands.listen((lm) {
+        _hand = lm;
+        _gesture = HandClassifier(mirrored: tracker.frontCamera).classify(lm);
+        engine.feed(_gesture, DateTime.now());
+      });
+      if (mounted) setState(() {});
+    } catch (e) {
+      if (mounted) setState(() => _cameraError = 'המצלמה לא נפתחה: $e');
+    }
+  }
+
+  void _tick() {
+    final now = DateTime.now();
+    final dt = now.difference(_lastTick);
+    _lastTick = now;
+    engine.tick(now);
+    final ev = game.update(dt);
+    if (ev != null) {
+      _toast = switch (ev) { 'star' => '⭐ כוכב!', 'level' => 'עלית לשלב ${game.level}!', _ => 'אופס, קיר!' };
+      Future.delayed(const Duration(milliseconds: 1200), () {
+        if (mounted) setState(() => _toast = null);
+      });
+    }
+    if (mounted) setState(() {});
+  }
+
+  /// פקודות עם מגבלת זמן: כל פקודה תקפה ל-1.2 שניות ומתרעננת כל עוד המחווה נשמרת.
+  void _onCommand(RobotCommand cmd, {required bool refresh}) {
+    if (_emergency && cmd != RobotCommand.stop) return;
+    const d = Duration(milliseconds: 1200);
+    switch (cmd) {
+      case RobotCommand.forward:
+        robot.drive(0.8, maxDuration: d);
+      case RobotCommand.stop:
+        robot.stop();
+      case RobotCommand.turnLeft:
+        robot.turn(-1, maxDuration: d);
+      case RobotCommand.turnRight:
+        robot.turn(1, maxDuration: d);
+    }
+    if (widget.useM5) _sendToM5(cmd);
+  }
+
+  Future<void> _sendToM5(RobotCommand cmd) async {
+    try {
+      switch (cmd) {
+        case RobotCommand.forward:
+          await app.m5.drive(0.3);
+        case RobotCommand.stop:
+          await app.m5.stop();
+        case RobotCommand.turnLeft:
+          await app.m5.turn(-1);
+        case RobotCommand.turnRight:
+          await app.m5.turn(1);
+      }
+    } on PendingHardwareVerification {
+      _m5Note ??= 'הבקר מחובר, אבל פקודות התנועה עדיין בבדיקות חומרה. הרובוט על המסך מראה מה היה קורה.';
+    } catch (_) {}
+  }
+
+  void _emergencyStop() {
+    setState(() => _emergency = !_emergency);
+    engine.forceStop(DateTime.now());
+    robot.stop();
+    if (widget.useM5) _sendToM5(RobotCommand.stop);
+  }
+
+  void _simulate(Gesture g) {
+    final now = DateTime.now();
+    for (var i = 0; i < engine.stableFrames; i++) {
+      engine.feed(g, now.add(Duration(milliseconds: i)));
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      engine.resume();
+    } else {
+      engine.forceStop(DateTime.now(), pause: true);
+      robot.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    engine.forceStop(DateTime.now(), pause: true);
+    WidgetsBinding.instance.removeObserver(this);
+    _loop?.cancel();
+    _handSub?.cancel();
+    tracker.dispose();
+    app.m5.onLinkLost = null;
+    robot.dispose();
+    super.dispose();
+  }
+
+  String get _gestureText => switch (_gesture) {
+        Gesture.openHand => 'יד פתוחה ← קדימה',
+        Gesture.fist => 'אגרוף ← עצור',
+        Gesture.handLeft => 'יד שמאלה ← פנייה',
+        Gesture.handRight => 'יד ימינה ← פנייה',
+        Gesture.none => _hand == null ? 'הראו יד למצלמה' : 'יד זוהתה…',
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final cam = tracker.controller;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('קסם הידיים'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Center(child: Text('⭐ ${game.score}  · שלב ${game.level}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Column(children: [
+          if (_m5Note != null) _Banner(_m5Note!),
+          Expanded(
+            flex: 5,
+            child: Container(
+              margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(color: RK.navy2, borderRadius: BorderRadius.circular(22)),
+              child: Stack(fit: StackFit.expand, children: [
+                if (cam != null && cam.value.isInitialized)
+                  FittedBox(
+                    fit: BoxFit.cover,
+                    child: SizedBox(
+                      width: cam.value.previewSize?.height ?? 480,
+                      height: cam.value.previewSize?.width ?? 640,
+                      child: CameraPreview(cam),
+                    ),
+                  )
+                else
+                  Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Text(_cameraError ?? 'פותחים מצלמה…', textAlign: TextAlign.center, style: const TextStyle(fontSize: 16)),
+                    ),
+                  ),
+                CustomPaint(painter: _HandPainter(_hand, mirrored: tracker.frontCamera)),
+                Positioned(
+                  right: 12,
+                  left: 12,
+                  bottom: 12,
+                  child: _ConfidenceBar(text: _gestureText, value: engine.confidence),
+                ),
+              ]),
+            ),
+          ),
+          Expanded(
+            flex: 5,
+            child: Container(
+              margin: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+              decoration: BoxDecoration(color: RK.cream, borderRadius: BorderRadius.circular(22)),
+              child: Stack(children: [
+                Positioned.fill(child: CustomPaint(painter: _ArenaPainter(robot, game))),
+                if (_toast != null)
+                  Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                      decoration: BoxDecoration(color: RK.night, borderRadius: BorderRadius.circular(16)),
+                      child: Text(_toast!, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+                    ),
+                  ),
+              ]),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+            child: Row(children: [
+              _SimBtn(Icons.arrow_forward, 'ימינה', () => _simulate(Gesture.handRight)),
+              _SimBtn(Icons.arrow_upward, 'קדימה', () => _simulate(Gesture.openHand)),
+              _SimBtn(Icons.arrow_back, 'שמאלה', () => _simulate(Gesture.handLeft)),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: RK.red, minimumSize: const Size(0, 64)),
+                  onPressed: _emergencyStop,
+                  child: Text(_emergency ? 'שחרור' : 'עצור!', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+                ),
+              ),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+class _Banner extends StatelessWidget {
+  final String text;
+  const _Banner(this.text);
+  @override
+  Widget build(BuildContext context) => Container(
+        width: double.infinity,
+        margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: const Color(0xFF5C2A00), borderRadius: BorderRadius.circular(14)),
+        child: Text(text, style: const TextStyle(fontSize: 14)),
+      );
+}
+
+class _SimBtn extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  const _SimBtn(this.icon, this.label, this.onTap);
+  @override
+  Widget build(BuildContext context) => Expanded(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Tooltip(
+            message: label,
+            child: FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: RK.navy2, minimumSize: const Size(0, 64), padding: EdgeInsets.zero),
+              onPressed: onTap,
+              child: Icon(icon, size: 30, semanticLabel: label),
+            ),
+          ),
+        ),
+      );
+}
+
+class _ConfidenceBar extends StatelessWidget {
+  final String text;
+  final double value;
+  const _ConfidenceBar({required this.text, required this.value});
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: RK.night.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(16)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Text(text, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: LinearProgressIndicator(value: value, minHeight: 8, color: RK.green, backgroundColor: Colors.white12),
+          ),
+        ]),
+      );
+}
+
+class _HandPainter extends CustomPainter {
+  final List<Pt>? hand;
+  final bool mirrored;
+  _HandPainter(this.hand, {required this.mirrored});
+  static const _bones = [
+    [0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12],
+    [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [0, 17], [17, 18], [18, 19], [19, 20],
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final h = hand;
+    if (h == null || h.length < 21) return;
+    Offset o(Pt p) => Offset((mirrored ? 1 - p.x : p.x) * size.width, p.y * size.height);
+    final line = Paint()
+      ..color = RK.orange
+      ..strokeWidth = 3;
+    for (final b in _bones) {
+      canvas.drawLine(o(h[b[0]]), o(h[b[1]]), line);
+    }
+    final dot = Paint()..color = RK.sky;
+    for (final p in h) {
+      canvas.drawCircle(o(p), 4, dot);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _HandPainter old) => true;
+}
+
+class _ArenaPainter extends CustomPainter {
+  final VirtualRobot robot;
+  final HandMagicGame game;
+  _ArenaPainter(this.robot, this.game);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final grid = Paint()..color = const Color(0xFFE3D6C3);
+    for (var x = 12.0; x < size.width; x += 22) {
+      for (var y = 12.0; y < size.height; y += 22) {
+        canvas.drawCircle(Offset(x, y), 1.5, grid);
+      }
+    }
+    // כוכב
+    final s = Offset(game.star.x * size.width, game.star.y * size.height);
+    final star = Path();
+    for (var i = 0; i < 10; i++) {
+      final r = i.isEven ? 16.0 : 7.0;
+      final a = -math.pi / 2 + i * math.pi / 5;
+      final p = s + Offset(math.cos(a) * r, math.sin(a) * r);
+      if (i == 0) {
+        star.moveTo(p.dx, p.dy);
+      } else {
+        star.lineTo(p.dx, p.dy);
+      }
+    }
+    canvas.drawPath(star..close(), Paint()..color = const Color(0xFFF08A00));
+
+    // רובוט
+    canvas.save();
+    canvas.translate(robot.x * size.width, robot.y * size.height);
+    canvas.rotate(robot.heading);
+    final body = RRect.fromRectAndRadius(const Rect.fromLTWH(-22, -20, 44, 40), const Radius.circular(12));
+    final wheel = Paint()..color = RK.navy;
+    canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(-28, -12, 8, 24), const Radius.circular(3)), wheel);
+    canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(20, -12, 8, 24), const Radius.circular(3)), wheel);
+    canvas.drawRRect(body, Paint()..color = RK.blue);
+    final eye = Paint()..color = Color(robot.lightColor);
+    canvas.drawCircle(const Offset(-8, -8), 4, eye);
+    canvas.drawCircle(const Offset(8, -8), 4, eye);
+    canvas.drawPath(
+        Path()
+          ..moveTo(-6, -26)
+          ..lineTo(6, -26)
+          ..lineTo(0, -34)
+          ..close(),
+        Paint()..color = RK.orange);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _ArenaPainter old) => true;
+}

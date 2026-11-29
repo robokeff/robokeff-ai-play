@@ -1,0 +1,31 @@
+name: robokeff_ai_play
+description: Robokeff AI Play — שליטה ברובוט בתנועות יד דרך המצלמה.
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: '>=3.8.0 <4.0.0'
+  flutter: '>=3.44.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  camera: ^0.12.1
+  hand_landmarker: ^3.1.0
+  flutter_blue_plus: ^1.35.5
+  permission_handler: ^11.3.1
+  shared_preferences: ^2.3.2
+  crypto: ^3.0.3
+  http: ^1.2.2
+  url_launcher: ^6.3.1
+  package_info_plus: ^8.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
