@@ -94,7 +94,7 @@ void main() {
       final j = JumpDetector();
       var landed = 0;
       for (var rep = 0; rep < 3; rep++) {
-        for (final y in [500.0, 500, 500, 440, 420, 430, 480, 500, 500]) {
+        for (final y in const <double>[500, 500, 500, 440, 420, 430, 480, 500, 500]) {
           if (j.update(hipY: y, shoulderWidth: 100)) landed++;
         }
       }
@@ -103,7 +103,7 @@ void main() {
     });
     test('תזוזה קטנה איננה קפיצה', () {
       final j = JumpDetector();
-      for (final y in [500.0, 495, 490, 495, 500]) {
+      for (final y in const <double>[500, 495, 490, 495, 500]) {
         expect(j.update(hipY: y, shoulderWidth: 100), isFalse);
       }
     });
