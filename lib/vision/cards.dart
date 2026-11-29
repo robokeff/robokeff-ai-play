@@ -57,7 +57,7 @@ final robotCards = <RobotCard>[
   const RobotCard('SHAPE_CIRCLE', CardCategory.shape, 'עיגול', 'מסתובב סיבוב שלם', steps: [CardStep(_r, 2800)]),
   RobotCard('SHAPE_SQUARE', CardCategory.shape, 'ריבוע', 'נוסע בריבוע', steps: _repeat(const [CardStep(_f, 900), CardStep(_r, 700)], 4)),
   RobotCard('SHAPE_TRIANGLE', CardCategory.shape, 'משולש', 'נוסע במשולש', steps: _repeat(const [CardStep(_f, 900), CardStep(_r, 930)], 3)),
-  RobotCard('SHAPE_STAR', CardCategory.shape, 'כוכב', 'רוקד כוכב', steps: _repeat(const [CardStep(_f, 400), CardStep(_r, 1100)], 5)),
+  RobotCard('SHAPE_STAR', CardCategory.shape, 'כוכב', 'רוקד כוכב', steps: _repeat(const [CardStep(_f, 400), CardStep(_r, 950)], 5)),
   // חיות
   RobotCard('ANIMAL_RABBIT', CardCategory.animal, 'ארנב', 'קופץ מהר קדימה', steps: _repeat(const [CardStep(_f, 300, 1), CardStep(_s, 200)], 5)),
   const RobotCard('ANIMAL_TURTLE', CardCategory.animal, 'צב', 'זוחל לאט לאט', steps: [CardStep(_f, 3000, 0.25)]),
