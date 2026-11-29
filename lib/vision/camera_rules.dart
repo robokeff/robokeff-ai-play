@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../gesture_rules/gesture.dart';
+import 'cards.dart';
 
 /// מצבי מצלמה. כל מצב מוציא אותן "כוונות" כמו היד:
 /// openHand = קדימה, fist = עצור, handLeft/handRight = פנייה.
@@ -20,7 +21,7 @@ const cameraModes = <CameraMode, CameraModeInfo>{
   CameraMode.pose: CameraModeInfo('גוף', 'עמדו רחוק כך שכל פלג הגוף העליון בתמונה', [('שתי ידיים למעלה', 'קדימה'), ('יד אחת לצד', 'פנייה'), ('ידיים למטה', 'עצור')]),
   CameraMode.jump: CameraModeInfo('קפיצה', 'עמדו רחוק וקפצו במקום', [('קפיצה', 'דהירה קצרה'), ('עומדים', 'עצור')]),
   CameraMode.color: CameraModeInfo('צבעים', 'הראו כרטיס צבעוני במרכז המסך', [('ירוק', 'קדימה'), ('אדום', 'עצור'), ('כחול', 'שמאלה'), ('צהוב', 'ימינה')]),
-  CameraMode.cards: CameraModeInfo('כרטיסים', 'הראו כרטיס Robokeff עם קוד QR', [('כרטיס קדימה', 'קדימה'), ('כרטיס עצור', 'עצור'), ('כרטיס ימינה/שמאלה', 'פנייה')]),
+  CameraMode.cards: CameraModeInfo('כרטיסים', 'הראו כרטיס Robokeff עם קוד QR', [('תמרורים', 'עצור, סע, פנה'), ('מספרים', 'צעדים קדימה'), ('צורות', 'נוסע בצורה'), ('חיות ודמויות', 'תנועה מיוחדת')]),
   CameraMode.ball: CameraModeInfo('כדור', 'הראו כדור כתום או אדום', [('כדור באמצע', 'קדימה'), ('כדור בצד', 'פנייה'), ('כדור קרוב מאוד', 'עצור')]),
 };
 
@@ -198,15 +199,5 @@ class JumpDetector {
 
 // ---------------- כרטיסים ----------------
 
-/// כרטיס QR: "ROBOKEFF:FORWARD" וכד'.
-Gesture cardToGesture(String? text) {
-  final t = (text ?? '').trim().toUpperCase();
-  if (!t.startsWith('ROBOKEFF:')) return Gesture.none;
-  return switch (t.substring(9)) {
-    'FORWARD' || 'GO' => Gesture.openHand,
-    'STOP' => Gesture.fist,
-    'LEFT' => Gesture.handLeft,
-    'RIGHT' => Gesture.handRight,
-    _ => Gesture.none,
-  };
-}
+/// כרטיס QR של Robokeff → מחווה (רק לכרטיסים "רציפים" כמו קדימה/עצור).
+Gesture cardToGesture(String? text) => cardFromQr(text)?.gesture ?? Gesture.none;

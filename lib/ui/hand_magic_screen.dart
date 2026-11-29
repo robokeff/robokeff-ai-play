@@ -11,6 +11,7 @@ import '../gesture_rules/gesture_engine.dart';
 import '../main.dart';
 import '../robot_transport/robot_controller.dart';
 import '../vision/camera_rules.dart';
+import '../vision/cards.dart';
 import '../vision/vision_hub.dart';
 import 'theme.dart';
 
@@ -72,7 +73,9 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
           }
           return;
         }
+        if (r.card != null) _runCard(r.card!);
         _gesture = r.gesture;
+        if (_programRunning) return; // תוכנית כרטיס רצה — לא מערבבים
         engine.feed(_gesture, DateTime.now());
       });
       if (mounted) setState(() {});
@@ -130,6 +133,59 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     } catch (_) {}
   }
 
+  bool _programRunning = false;
+  int _programToken = 0;
+
+  /// מריץ תוכנית של כרטיס על הרובוט הווירטואלי ועל M5. עצירת חירום מבטלת.
+  Future<void> _runCard(RobotCard card) async {
+    if (_emergency || _programRunning) return;
+    final token = ++_programToken;
+    setState(() {
+      _programRunning = true;
+      _toast = '${card.name}!';
+    });
+    Future.delayed(const Duration(milliseconds: 1400), () {
+      if (mounted) setState(() => _toast = null);
+    });
+    if (card.beep && widget.useM5) app.m5.playSound(1047).catchError((_) {});
+    for (final step in card.steps) {
+      if (token != _programToken || !mounted) break;
+      final d = Duration(milliseconds: step.ms);
+      switch (step.cmd) {
+        case RobotCommand.forward:
+          robot.drive(step.speed, maxDuration: d);
+        case RobotCommand.turnLeft:
+          robot.turn(-step.speed, maxDuration: d);
+        case RobotCommand.turnRight:
+          robot.turn(step.speed, maxDuration: d);
+        case RobotCommand.stop:
+          robot.stop();
+      }
+      if (widget.useM5) _sendStep(step, d);
+      await Future<void>.delayed(d);
+    }
+    robot.stop();
+    if (widget.useM5 && token == _programToken) _sendToM5(RobotCommand.stop);
+    if (mounted) setState(() => _programRunning = false);
+  }
+
+  Future<void> _sendStep(CardStep step, Duration d) async {
+    try {
+      switch (step.cmd) {
+        case RobotCommand.forward:
+          await app.m5.drive(step.speed, maxDuration: d);
+        case RobotCommand.turnLeft:
+          await app.m5.turn(-step.speed, maxDuration: d);
+        case RobotCommand.turnRight:
+          await app.m5.turn(step.speed, maxDuration: d);
+        case RobotCommand.stop:
+          await app.m5.stop();
+      }
+    } on PendingHardwareVerification {
+      _m5Note ??= 'הבקר מחובר, אבל תנועה פיזית כבויה. מדליקים אותה בלוח הניהול אחרי בדיקה.';
+    } catch (_) {}
+  }
+
   Future<void> _sendJump() async {
     try {
       await app.m5.drive(1, maxDuration: const Duration(milliseconds: 700));
@@ -139,6 +195,8 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
   }
 
   void _setMode(CameraMode m) {
+    _programToken++;
+    _programRunning = false;
     engine.forceStop(DateTime.now());
     robot.stop();
     if (widget.useM5) _sendToM5(RobotCommand.stop);
@@ -152,6 +210,8 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
   }
 
   void _emergencyStop() {
+    _programToken++; // מבטל תוכנית כרטיס שרצה
+    _programRunning = false;
     setState(() => _emergency = !_emergency);
     engine.forceStop(DateTime.now());
     robot.stop();

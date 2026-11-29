@@ -10,6 +10,7 @@ import 'package:hand_landmarker/hand_landmarker.dart';
 
 import '../gesture_rules/gesture.dart';
 import 'camera_rules.dart';
+import 'cards.dart';
 
 /// תוצאה מכל מסגרת: הכוונה + מידע לציור על המסך.
 class VisionResult {
@@ -17,7 +18,8 @@ class VisionResult {
   final List<Pt>? hand; // 21 נקודות (0..1)
   final String detail; // טקסט קצר לילד
   final bool jumped;
-  const VisionResult(this.gesture, {this.hand, this.detail = '', this.jumped = false});
+  final RobotCard? card; // כרטיס תוכנית שזוהה עכשיו (פעם אחת)
+  const VisionResult(this.gesture, {this.hand, this.detail = '', this.jumped = false, this.card});
 }
 
 /// מצלמה אחת לכל המצבים. הכול על המכשיר — אין שמירה ואין שליחה של תמונות.
@@ -36,6 +38,8 @@ class VisionHub {
   BarcodeScanner? _cards;
   final jump = JumpDetector();
   bool _busy = false;
+  String? _lastCard;
+  DateTime _lastCardAt = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _last = DateTime.fromMillisecondsSinceEpoch(0);
 
   Future<void> start() async {
@@ -122,8 +126,21 @@ class VisionHub {
           _busy = true;
           _cards ??= BarcodeScanner(formats: [BarcodeFormat.qrCode]);
           final codes = await _cards!.processImage(_input(image, c));
-          final g = codes.isEmpty ? Gesture.none : cardToGesture(codes.first.rawValue);
-          _out.add(VisionResult(g, detail: codes.isEmpty ? 'מחפשים כרטיס' : (g == Gesture.none ? 'זה לא כרטיס Robokeff' : 'כרטיס!')));
+          final card = codes.isEmpty ? null : cardFromQr(codes.first.rawValue);
+          if (codes.isEmpty) {
+            _out.add(const VisionResult(Gesture.none, detail: 'מחפשים כרטיס'));
+          } else if (card == null) {
+            _out.add(const VisionResult(Gesture.none, detail: 'זה לא כרטיס Robokeff'));
+          } else if (!card.isProgram) {
+            _out.add(VisionResult(card.gesture!, detail: card.name));
+          } else {
+            // תוכנית: מפעילים פעם אחת; אותו כרטיס שוב רק אחרי שהוא יצא מהתמונה או אחרי 4 שניות
+            final fresh = card.code != _lastCard || now.difference(_lastCardAt).inSeconds >= 4;
+            _lastCard = card.code;
+            _lastCardAt = now;
+            _out.add(VisionResult(Gesture.none, detail: '${card.name}: ${card.action}', card: fresh ? card : null));
+          }
+          if (codes.isEmpty) _lastCard = null;
       }
     } catch (_) {
       // מסגרת שנכשלה — מדלגים
