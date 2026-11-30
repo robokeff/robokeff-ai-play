@@ -653,6 +653,8 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
           case RobotCommand.stop:
             robot.stop();
         }
+      case BlockType.action when nonStopActions.containsKey(b.action):
+        robot.drive(nonStopActions[b.action] == RobotCommand.forward ? 0.8 : -0.8, maxDuration: const Duration(minutes: 2));
       case BlockType.action:
         if (b.action == RobotAction.beep) _flash('🔔 ביפ!');
         for (final st in actionInfo[b.action]!.carSteps) {

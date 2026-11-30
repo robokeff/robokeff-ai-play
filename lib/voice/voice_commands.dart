@@ -65,6 +65,8 @@ class VoiceParser {
   static const stopWords = ['עצור', 'עצרי', 'תעצור', 'תעצרי', 'עצירה', 'די', 'סטופ', 'stop', 'halt'];
 
   /// לפי סדר עדיפות: כיוונים לפני "סובב", כדי ש"תסתובב ימינה" = פנייה ימינה.
+  static const nonStopWords = ['בלי הפסקה', 'בלי הגבלה', 'ללא הגבלה', 'ללא הפסקה', 'כל הזמן', 'עד שאגיד', 'non stop', 'nonstop', 'keep going'];
+
   static const actionWords = <RobotAction, List<String>>{
     RobotAction.armsUp: ['ידיים למעלה', 'הרם ידיים', 'hands up', 'arms up'],
     RobotAction.backward: ['אחורה', 'אחורנית', 'רוורס', 'לאחור', 'backward', 'back', 'reverse'],
@@ -159,7 +161,13 @@ class VoiceParser {
       }
     }
     for (final e in actionWords.entries) {
-      if (e.value.any((w) => _has(n, w))) return VoiceCommand(VoiceKind.action, action: e.key, times: times, heard: heard);
+      if (e.value.any((w) => _has(n, w))) {
+        if (nonStopWords.any((w) => n.contains(normalize(w)))) {
+          if (e.key == RobotAction.forward) return VoiceCommand(VoiceKind.action, action: RobotAction.forwardNonStop, heard: heard);
+          if (e.key == RobotAction.backward) return VoiceCommand(VoiceKind.action, action: RobotAction.backwardNonStop, heard: heard);
+        }
+        return VoiceCommand(VoiceKind.action, action: e.key, times: times, heard: heard);
+      }
     }
     return null;
   }

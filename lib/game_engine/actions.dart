@@ -2,7 +2,7 @@ import '../gesture_rules/gesture.dart';
 import '../vision/cards.dart';
 
 /// פעולות שהילדים יכולים לבחור. כל פעולה עובדת גם ברכב וגם בדמות האדם.
-enum RobotAction { forward, backward, left, right, stop, wave, armsUp, jump, dance, spin, nod, beep }
+enum RobotAction { forward, backward, left, right, stop, wave, armsUp, jump, dance, spin, nod, beep, forwardNonStop, backwardNonStop }
 
 class ActionInfo {
   final String name;
@@ -27,7 +27,12 @@ const actionInfo = <RobotAction, ActionInfo>{
   RobotAction.spin: ActionInfo('סיבוב', '🔄', 1400, [CardStep(_r, 1400)]),
   RobotAction.nod: ActionInfo('הנהון', '🙂', 900, [CardStep(_f, 150, 0.4), CardStep(_s, 150), CardStep(_f, 150, 0.4)]),
   RobotAction.beep: ActionInfo('צפצוף', '🔔', 400, [CardStep(_s, 400)]),
+  RobotAction.forwardNonStop: ActionInfo('קדימה בלי הגבלה', '⏫', 900, [CardStep(_f, 900)]),
+  RobotAction.backwardNonStop: ActionInfo('אחורה בלי הגבלה', '⏬', 900, [CardStep(_b, 900)]),
 };
+
+/// נסיעה בלי הגבלת זמן — ממשיכה עד שמגיעה פקודת עצירה.
+const nonStopActions = {RobotAction.forwardNonStop: RobotCommand.forward, RobotAction.backwardNonStop: RobotCommand.backward};
 
 /// פעולות תנועה פשוטות — כשהן לבד, הן "מתמשכות" כל עוד מראים את הסימן.
 const motionActions = {RobotAction.forward, RobotAction.backward, RobotAction.left, RobotAction.right, RobotAction.stop};

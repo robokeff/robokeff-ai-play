@@ -55,8 +55,15 @@ class _RulesScreenState extends State<RulesScreen> {
     await _save();
   }
 
-  Future<void> _editMove(PoseMove m) async {
-    var list = [...app.poseMoveActions(m)];
+  Future<void> _editMove(PoseMove m) =>
+      _editSeq('${poseMoveEmoji[m]} ${poseMoveNames[m]}', app.poseMoveActions(m), (l) => app.setPoseMoveActions(m, l));
+
+  Future<void> _editColor(ExtraColor c) =>
+      _editSeq('צבע ${extraColorNames[c]}', app.extraColorActions(c), (l) => app.setExtraColorActions(c, l));
+
+  /// עורך רצף פעולות (עד 6). רשימה ריקה + "ברירת מחדל" = חזרה להגדרה הרגילה.
+  Future<void> _editSeq(String title, List<RobotAction> current, Future<void> Function(List<RobotAction>?) save) async {
+    var list = [...current];
     final ok = await showModalBottomSheet<bool>(
       context: context,
       showDragHandle: true,
@@ -66,7 +73,8 @@ class _RulesScreenState extends State<RulesScreen> {
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('${poseMoveEmoji[m]} ${poseMoveNames[m]}', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+              Text(title, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+              Text('⏫/⏬ = נוסע בלי הגבלה עד שמראים עצירה', style: TextStyle(color: RK.muted, fontSize: 13)),
               const SizedBox(height: 8),
               Wrap(spacing: 6, runSpacing: 6, children: [
                 for (final (i, a) in list.indexed)
@@ -97,7 +105,7 @@ class _RulesScreenState extends State<RulesScreen> {
       ),
     );
     if (ok != true) return;
-    await app.setPoseMoveActions(m, list.isEmpty ? null : list);
+    await save(list.isEmpty ? null : list);
     if (mounted) setState(() {});
   }
 
@@ -194,6 +202,24 @@ class _RulesScreenState extends State<RulesScreen> {
                 ]),
               ),
             ),
+          if (mode == CameraMode.color) ...[
+            const SizedBox(height: 18),
+            const Text('צבעים נוספים', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            Text('מעבר לירוק, אדום, כחול וצהוב — קובעים מה עושה כל צבע. בלי פעולות = הצבע לא עושה כלום.', style: TextStyle(color: RK.muted)),
+            const SizedBox(height: 6),
+            for (final c in ExtraColor.values)
+              Card(
+                child: ListTile(
+                  leading: CircleAvatar(backgroundColor: Color(extraColorArgb[c]!), radius: 16),
+                  title: Text(extraColorNames[c]!, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: Text(app.extraColorActions(c).isEmpty
+                      ? 'לא עושה כלום'
+                      : app.extraColorActions(c).map((a) => '${actionInfo[a]!.emoji} ${actionInfo[a]!.name}').join(' ← ')),
+                  trailing: const Icon(Icons.edit),
+                  onTap: () => _editColor(c),
+                ),
+              ),
+          ],
           if (mode == CameraMode.pose) ...[
             const SizedBox(height: 18),
             const Text('תנועות גוף נוספות', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),

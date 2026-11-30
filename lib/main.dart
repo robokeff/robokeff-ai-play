@@ -135,6 +135,39 @@ class AppState extends ChangeNotifier {
     return pins.prefs.setString('pose_moves_v1', jsonEncode(j));
   }
 
+  /// מה עושים הצבעים הנוספים. רשימה ריקה = הצבע לא עושה כלום.
+  static const extraColorDefaults = {
+    ExtraColor.orange: [RobotAction.dance],
+    ExtraColor.purple: [RobotAction.spin],
+    ExtraColor.pink: [RobotAction.wave],
+    ExtraColor.cyan: [RobotAction.backward],
+    ExtraColor.white: <RobotAction>[],
+    ExtraColor.black: <RobotAction>[],
+  };
+  List<RobotAction> extraColorActions(ExtraColor c) {
+    try {
+      final j = jsonDecode(pins.prefs.getString('extra_colors_v1') ?? '{}') as Map<String, dynamic>;
+      final l = j[c.name] as List?;
+      if (l != null) return l.map((n) => RobotAction.values.where((a) => a.name == n).firstOrNull).whereType<RobotAction>().toList();
+    } catch (_) {}
+    return extraColorDefaults[c]!;
+  }
+
+  Future<void> setExtraColorActions(ExtraColor c, List<RobotAction>? acts) {
+    Map<String, dynamic> j;
+    try {
+      j = jsonDecode(pins.prefs.getString('extra_colors_v1') ?? '{}') as Map<String, dynamic>;
+    } catch (_) {
+      j = {};
+    }
+    if (acts == null) {
+      j.remove(c.name);
+    } else {
+      j[c.name] = acts.take(6).map((a) => a.name).toList();
+    }
+    return pins.prefs.setString('extra_colors_v1', jsonEncode(j));
+  }
+
   /// איפה מתנגנים צלילים ומנגינות של כללים וכרטיסים: 0 = טלפון ורובוט, 1 = רק טלפון, 2 = רק רובוט.
   int get soundTarget => pins.prefs.getInt('sound_target_v1') ?? 0;
   Future<void> setSoundTarget(int v) => pins.prefs.setInt('sound_target_v1', v);

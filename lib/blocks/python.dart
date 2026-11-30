@@ -53,6 +53,8 @@ class BlockPython {
     }
     for (final b in bs) {
       switch (b.type) {
+        case BlockType.action when nonStopActions.containsKey(b.action):
+          out.writeln('$pad${_cmd(nonStopActions[b.action]!, 1)}');
         case BlockType.action:
           for (final st in actionInfo[b.action]!.carSteps) {
             out.writeln('$pad${_cmd(st.cmd, st.speed)}');

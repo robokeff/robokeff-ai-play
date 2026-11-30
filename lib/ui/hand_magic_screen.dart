@@ -121,6 +121,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
         _detail = r.detail;
         _pose = (_mode == CameraMode.pose || _mode == CameraMode.jump) ? r.pose : null; // שלד — גם בקפיצה
         if (_mode == CameraMode.pose) _onPoseMove(r.poseMove);
+        if (_mode == CameraMode.color) _onExtraColor(r.extraColor);
         if (_mode == CameraMode.jump) {
           // קפיצה = דהירה קצרה, ישירות (אירוע חד־פעמי ולא מחווה מתמשכת)
           if (r.jumped && !_emergency) {
@@ -226,6 +227,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     _lastTick = now;
     engine.tick(now);
     _joyTick();
+    _nonStopTick();
     if (_figure) {
       final e = human.step(dt);
       if (e == 'edge') _toast2('הסתובבתי!');
@@ -252,6 +254,14 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
   /// פקודות עם מגבלת זמן: כל פקודה תקפה ל-1.2 שניות ומתרעננת כל עוד המחווה נשמרת.
   void _onCommand(RobotCommand cmd, {required bool refresh}) {
     if (_emergency && cmd != RobotCommand.stop) return;
+    if (_nonStop != null) {
+      final explicitStop = cmd == RobotCommand.stop && _gesture != Gesture.none;
+      if (cmd != RobotCommand.stop || explicitStop) {
+        _cancelNonStop();
+      } else {
+        return; // היד יצאה מהתמונה — ממשיכים לנסוע עד שמראים עצירה
+      }
+    }
     const d = Duration(milliseconds: 1200);
     if (_figure) {
       switch (cmd) {
@@ -376,7 +386,14 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
 
   /// מריץ רצף פעולות שהילד בחר (כלל ברמה 1 או 2) על הדמות/הרכב ועל M5.
   Future<void> _runActions(List<RobotAction> acts, String sign) async {
-    if (_emergency || _programRunning || acts.isEmpty) return;
+    if (_emergency || acts.isEmpty) return;
+    _cancelNonStop(); // פעולה חדשה מחליפה נסיעה בלי הגבלה
+    if (_programRunning) return;
+    // רצף שמתחיל ב"בלי הגבלה" — פשוט נוסעים עד עצירה
+    if (nonStopActions.containsKey(acts.first)) {
+      _startNonStop(nonStopActions[acts.first]!);
+      return;
+    }
     final token = ++_programToken;
     setState(() {
       _programRunning = true;
@@ -385,8 +402,13 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     Future.delayed(const Duration(milliseconds: 1600), () {
       if (mounted) setState(() => _toast = null);
     });
+    RobotCommand? thenNonStop;
     for (final a in acts) {
       if (token != _programToken || !mounted) break;
+      if (nonStopActions.containsKey(a)) {
+        thenNonStop = nonStopActions[a];
+        break;
+      }
       final info = actionInfo[a]!;
       if (a == RobotAction.beep && widget.useM5) app.m5.playSound(1047).catchError((_) {});
       if (_figure) {
@@ -417,6 +439,11 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
           await Future<void>.delayed(d);
         }
       }
+    }
+    if (thenNonStop != null && token == _programToken) {
+      if (mounted) setState(() => _programRunning = false);
+      _startNonStop(thenNonStop);
+      return;
     }
     robot.stop();
     human.stand();
@@ -506,6 +533,73 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
 
   void _setRobotColor(Color c) => setState(() => _robotColor = c);
 
+  // ================= נסיעה בלי הגבלה =================
+  RobotCommand? _nonStop; // קדימה/אחורה עד שמגיעה עצירה
+  DateTime _nonStopSent = DateTime.fromMillisecondsSinceEpoch(0);
+
+  void _startNonStop(RobotCommand cmd) {
+    _nonStop = cmd;
+    _nonStopSent = DateTime.fromMillisecondsSinceEpoch(0);
+    _toast2(cmd == RobotCommand.forward ? '⏫ קדימה עד שעוצרים' : '⏬ אחורה עד שעוצרים');
+  }
+
+  void _cancelNonStop() => _nonStop = null;
+
+  /// בכל פריים: הרובוט ממשיך לנסוע; ברובוט האמיתי — פולס של 2 שניות שמתחדש (נעצר לבד אם החיבור נקטע).
+  void _nonStopTick() {
+    final c = _nonStop;
+    if (c == null || _emergency) return;
+    const d = Duration(milliseconds: 300);
+    if (_figure) {
+      c == RobotCommand.forward ? human.walk(0, max: d) : human.walkBack(max: d);
+    } else {
+      robot.drive(c == RobotCommand.forward ? 0.8 : -0.8, maxDuration: d);
+    }
+    if (widget.useM5 && DateTime.now().difference(_nonStopSent) > const Duration(milliseconds: 1500)) {
+      _nonStopSent = DateTime.now();
+      _sendToM5(c);
+    }
+  }
+
+  // ================= צבעים נוספים =================
+  ExtraColor? _colCand, _colFired;
+  int _colCount = 0;
+
+  void _onExtraColor(ExtraColor? c) {
+    if (c != _colCand) {
+      _colCand = c;
+      _colCount = 0;
+    }
+    if (c == null) {
+      _colFired = null;
+      return;
+    }
+    if (++_colCount >= 5 && c != _colFired) {
+      _colFired = c;
+      if (c == ExtraColor.white || c == ExtraColor.black) _robotColor = Color(extraColorArgb[c]!);
+      final acts = app.extraColorActions(c);
+      if (acts.isEmpty) return;
+      if (acts.length == 1 && acts.first == RobotAction.stop) {
+        _stopAll('${extraColorNames[c]}: עצור');
+      } else {
+        _runActions(acts, extraColorNames[c]!);
+      }
+    }
+  }
+
+  /// עצירה רגילה (לא חירום): מבטלת תוכנית, נסיעה בלי הגבלה ותנועה.
+  void _stopAll([String? msg]) {
+    _cancelNonStop();
+    _programToken++;
+    _programRunning = false;
+    _blockRunner?.cancel();
+    engine.forceStop(DateTime.now());
+    robot.stop();
+    human.stand();
+    if (widget.useM5) _sendToM5(RobotCommand.stop);
+    if (msg != null) _toast2(msg);
+  }
+
   // ================= תנועות גוף נוספות =================
   PoseMove? _moveCand, _moveFired;
   int _moveCount = 0;
@@ -523,13 +617,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
       _moveFired = m;
       final acts = app.poseMoveActions(m);
       if (acts.contains(RobotAction.stop) && acts.length == 1) {
-        _programToken++;
-        _programRunning = false;
-        engine.forceStop(DateTime.now());
-        robot.stop();
-        human.stand();
-        if (widget.useM5) _sendToM5(RobotCommand.stop);
-        _toast2('${poseMoveEmoji[m]} עצור');
+        _stopAll('${poseMoveEmoji[m]} עצור');
       } else {
         _runActions(acts, poseMoveNames[m]!);
       }
@@ -540,6 +628,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
 
   void _joyMove(Offset v) {
     if (_emergency) return;
+    if (v != Offset.zero) _cancelNonStop();
     _joyV = v;
     _programToken++;
     _programRunning = false;
@@ -642,14 +731,8 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     }
     switch (c.kind) {
       case VoiceKind.stop:
-        _programToken++;
-        _programRunning = false;
-        _blockRunner?.cancel();
         TonePlayer.stop();
-        engine.forceStop(DateTime.now());
-        robot.stop();
-        human.stand();
-        if (widget.useM5) _sendToM5(RobotCommand.stop);
+        _stopAll();
       case VoiceKind.action:
         if (_emergency) return;
         _runActions(List.filled(c.times, c.action!), 'קול');
@@ -674,6 +757,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     _blockRunner?.cancel();
     TonePlayer.stop();
     _joyV = Offset.zero;
+    _cancelNonStop();
     setState(() => _emergency = !_emergency);
     engine.forceStop(DateTime.now());
     robot.stop();
@@ -1319,6 +1403,8 @@ class _GameHost extends BlockHost {
         await delay(const Duration(milliseconds: 300));
       case BlockType.motorOn:
         _move(b.motor, 0.8, const Duration(seconds: 60));
+      case BlockType.action when nonStopActions.containsKey(b.action):
+        _move(nonStopActions[b.action]!, 0.8, const Duration(seconds: 60));
       case BlockType.action:
         if (b.action == RobotAction.beep && phoneSound) st._toast2('🔔 ביפ!');
         if (st._figure) {

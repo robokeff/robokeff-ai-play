@@ -286,3 +286,37 @@ PoseMove? classifyPoseMove(Map<String, Pt> p) {
   if (chest && crossed) return PoseMove.armsCrossed;
   return null;
 }
+
+
+/// צבעים נוספים לזיהוי (מעבר לארבעת הצבעים הבסיסיים). מה הם עושים — בכללים שלי.
+enum ExtraColor { orange, purple, pink, cyan, white, black }
+
+const extraColorNames = {
+  ExtraColor.orange: 'כתום',
+  ExtraColor.purple: 'סגול',
+  ExtraColor.pink: 'ורוד',
+  ExtraColor.cyan: 'תכלת',
+  ExtraColor.white: 'לבן',
+  ExtraColor.black: 'שחור',
+};
+
+const extraColorArgb = {
+  ExtraColor.orange: 0xFFFF8A00,
+  ExtraColor.purple: 0xFF8B5CF6,
+  ExtraColor.pink: 0xFFFF5FA2,
+  ExtraColor.cyan: 0xFF22D3EE,
+  ExtraColor.white: 0xFFFFFFFF,
+  ExtraColor.black: 0xFF111111,
+};
+
+ExtraColor? classifyExtraColor(int r, int g, int b) {
+  final (h, s, v) = rgbToHsv(r, g, b);
+  if (v < 0.13) return ExtraColor.black;
+  if (s < 0.12 && v > 0.82) return ExtraColor.white;
+  if (s < 0.35 || v < 0.2) return null;
+  if (h >= 18 && h < 40) return ExtraColor.orange;
+  if (h >= 165 && h < 190) return ExtraColor.cyan;
+  if (h >= 255 && h < 290) return ExtraColor.purple;
+  if (h >= 290 && h < 335) return ExtraColor.pink;
+  return null;
+}

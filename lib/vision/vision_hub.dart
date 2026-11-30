@@ -26,6 +26,7 @@ class VisionResult {
   final Rect? faceBox; // מסגרת הפנים (0..1, כמו שרואים על המסך)
   final Map<String, Pt>? pose; // נקודות הגוף (0..1, כמו שרואים על המסך)
   final PoseMove? poseMove; // ידיים פתוחות / שלובות / הרמת רגל
+  final ExtraColor? extraColor; // כתום, סגול, ורוד, תכלת, לבן, שחור
   const VisionResult(this.gesture,
       {this.hand,
       this.detail = '',
@@ -38,7 +39,8 @@ class VisionResult {
       this.shownColor,
       this.faceBox,
       this.pose,
-      this.poseMove});
+      this.poseMove,
+      this.extraColor});
 }
 
 /// מצלמה אחת לכל המצבים. הכול על המכשיר — אין שמירה ואין שליחה של תמונות.
@@ -101,8 +103,11 @@ class VisionHub {
           final col = classifyColor(r, g, b);
           final (_, sat, val) = rgbToHsv(r, g, b);
           final vivid = sat > 0.35 && val > 0.2;
+          final extra = col == CardColor.none ? classifyExtraColor(r, g, b) : null;
           _out.add(VisionResult(colorToGesture(col),
-              detail: _colorName(col), shownColor: vivid ? (0xFF000000 | (r << 16) | (g << 8) | b) : null));
+              detail: extra != null ? extraColorNames[extra]! : _colorName(col),
+              shownColor: vivid ? (0xFF000000 | (r << 16) | (g << 8) | b) : null,
+              extraColor: extra));
         case CameraMode.ball:
           final ball = findColoredBall(_yuv(image));
           _out.add(VisionResult(ballToGesture(ball == null ? null : (ball.cx, ball.area), mirrored: frontCamera),
