@@ -90,6 +90,7 @@ class BlockRunner {
       case BlockType.turnDeg:
       case BlockType.driveCm:
       case BlockType.driveSync:
+      case BlockType.motorDeg:
       case BlockType.motorOn:
       case BlockType.stop:
       case BlockType.beep:

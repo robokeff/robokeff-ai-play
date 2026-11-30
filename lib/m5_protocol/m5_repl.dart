@@ -343,121 +343,128 @@ class M5Ports {
 }
 
 /// תנועה מדויקת לפי המקודדים של המנועים (motor.GetMotorCode) — כמו באתר, עם שיפורים:
-/// האטה לקראת היעד, וגלגל שהגיע ליעד לא מופעל שוב. אם אין מקודדים — נסיעה לפי זמן משוער.
+/// מהירות מתונה בפנייה, האטה לקראת היעד ועצירה מעט לפני (התנופה משלימה), וגלגל שהגיע — לא מופעל שוב.
+/// הקוד מקוצר ונשלח רק מה שצריך — כדי שההעלאה לבקר תהיה מהירה.
 class M5Motion {
-  static const helpers = '''def _rk_sync(sa, sb, speed, ticks, target):
-    if not hasattr(motor, 'GetMotorCode'):
-        motor.SetMotor(1, sa * speed)
-        motor.SetMotor(2, sb * speed)
-        try:
-            rcu.SetWaitForTime(ticks * 0.02 if ticks > 0 else target / (speed * 7.2))
-        finally:
-            motor.SetMotorStop(1)
-            motor.SetMotorStop(2)
-        return
-    s0 = [motor.GetMotorCode(1), motor.GetMotorCode(2)]
-    prev = [0, 0]
-    idle = [0, 0]
-    cur = [None, None]
-    n = 0
-    try:
-        while ticks <= 0 or n < ticks:
-            t = [abs(motor.GetMotorCode(1) - s0[0]), abs(motor.GetMotorCode(2) - s0[1])]
-            if target > 0 and t[0] >= target and t[1] >= target:
-                break
-            lim = speed * 0.4
-            c = max(-lim, min(lim, (t[0] - t[1]) * 0.35))
-            base = speed
-            if target > 0 and target - min(t) < target * 0.2:
-                base = max(22, speed * 0.6)
-            p = [base - c, base + c]
-            for i in (0, 1):
-                if target > 0 and t[i] >= target:
-                    if cur[i] != 0:
-                        motor.SetMotorStop(i + 1)
-                        cur[i] = 0
-                    continue
-                if t[i] > prev[i]:
-                    idle[i] = 0
-                else:
-                    idle[i] += 1
-                prev[i] = t[i]
-                if target > 0 and idle[i] > 100:
-                    raise RuntimeError('ENCODER_STALLED M' + str(i + 1))
-                v = (sa if i == 0 else sb) * int(max(15, min(100, p[i])))
-                if v != cur[i]:
-                    motor.SetMotor(i + 1, v)
-                    cur[i] = v
-            rcu.SetWaitForTime(0.02)
-            n += 1
-            if n > 3000:
-                break
-    finally:
-        motor.SetMotorStop(1)
-        motor.SetMotorStop(2)
-def _rk_turn(sa, sb, speed, target):
-    if not hasattr(motor, 'GetMotorCode'):
-        motor.SetMotor(1, sa * speed)
-        motor.SetMotor(2, sb * speed)
-        try:
-            rcu.SetWaitForTime(target / (speed * 7.2))
-        finally:
-            motor.SetMotorStop(1)
-            motor.SetMotorStop(2)
-        return
-    s0 = [motor.GetMotorCode(1), motor.GetMotorCode(2)]
-    done = [False, False]
-    prev = [0, 0]
-    idle = [0, 0]
-    cur = [None, None]
-    try:
-        while not (done[0] and done[1]):
-            for i in (0, 1):
-                if done[i]:
-                    continue
-                t = abs(motor.GetMotorCode(i + 1) - s0[i])
-                if t >= target:
-                    motor.SetMotorStop(i + 1)
-                    done[i] = True
-                    continue
-                v = speed if target - t > target * 0.3 else max(22, int(speed * 0.5))
-                v = (sa if i == 0 else sb) * v
-                if v != cur[i]:
-                    motor.SetMotor(i + 1, v)
-                    cur[i] = v
-                if t > prev[i]:
-                    idle[i] = 0
-                else:
-                    idle[i] += 1
-                prev[i] = t
-                if idle[i] > 300:
-                    raise RuntimeError('ENCODER_STALLED M' + str(i + 1))
-            rcu.SetWaitForTime(0.01)
-    finally:
-        motor.SetMotorStop(1)
-        motor.SetMotorStop(2)
+  static const syncHelper = '''def _rk_sync(a,b,v,n,T):
+ g=getattr(motor,'GetMotorCode',None)
+ motor.SetMotor(1,a*v);motor.SetMotor(2,b*v)
+ if not g:
+  try:rcu.SetWaitForTime(n*0.02 if n>0 else T/(v*7.2))
+  finally:motor.SetMotorStop(1);motor.SetMotorStop(2)
+  return
+ s=[g(1),g(2)];c=[a*v,b*v];k=0;d=[0,0];q=[0,0];bl=[0,0]
+ try:
+  while n<=0 or k<n:
+   r=[abs(g(1)-s[0]),abs(g(2)-s[1])];k+=1
+   if k==15:
+    bl=[r[0]<2,r[1]<2]
+    if bl[0] and bl[1]:
+     rcu.SetWaitForTime(max(0,(n*0.02 if n>0 else T/(v*7.2))-0.3));break
+   t=[r[1] if bl[0] else r[0],r[0] if bl[1] else r[1]]
+   if T>0 and t[0]>=T and t[1]>=T:break
+   e=0 if bl[0] or bl[1] else max(-v*.4,min(v*.4,(t[0]-t[1])*.35))
+   w=v if T<=0 or T-min(t)>T*.25 else max(22,v*.5)
+   for i in(0,1):
+    if T>0 and t[i]>=T:
+     if c[i]!=0:motor.SetMotorStop(i+1);c[i]=0
+     continue
+    if t[i]>q[i]:d[i]=0
+    else:d[i]+=1
+    q[i]=t[i]
+    if T>0 and k>15 and d[i]>60:raise RuntimeError('ENCODER_STALLED')
+    x=(a if i==0 else b)*int(max(15,min(100,w-e if i==0 else w+e)))
+    if x!=c[i]:motor.SetMotor(i+1,x);c[i]=x
+   rcu.SetWaitForTime(0.02)
+   if k>3000:break
+ finally:motor.SetMotorStop(1);motor.SetMotorStop(2)
 ''';
 
+  static const turnHelper = '''def _rk_turn(a,b,v,T):
+ g=getattr(motor,'GetMotorCode',None)
+ motor.SetMotor(1,a*v);motor.SetMotor(2,b*v)
+ if not g:
+  try:rcu.SetWaitForTime(T/(v*7.2))
+  finally:motor.SetMotorStop(1);motor.SetMotorStop(2)
+  return
+ s=[g(1),g(2)];o=[0,0];c=[a*v,b*v];d=[0,0];q=[0,0];m=min(12,T*.05);k=0;bl=[0,0]
+ try:
+  while not(o[0] and o[1]):
+   r=[abs(g(1)-s[0]),abs(g(2)-s[1])];k+=1
+   if k==30:
+    bl=[r[0]<2,r[1]<2]
+    if bl[0] and bl[1]:
+     rcu.SetWaitForTime(max(0,T/(v*7.2)-0.3));break
+   for i in(0,1):
+    if o[i]:continue
+    t=r[1-i] if bl[i] else r[i]
+    if t>=T-m:
+     motor.SetMotorStop(i+1);o[i]=1;c[i]=0
+     continue
+    x=(a if i==0 else b)*(v if T-t>T*.35 else min(v,22))
+    if x!=c[i]:motor.SetMotor(i+1,x);c[i]=x
+    if t>q[i]:d[i]=0
+    else:d[i]+=1
+    q[i]=t
+    if k>30 and d[i]>150:raise RuntimeError('ENCODER_STALLED')
+   rcu.SetWaitForTime(0.01)
+ finally:motor.SetMotorStop(1);motor.SetMotorStop(2)
+''';
+
+  /// מנוע אחד (M1/M2) לפי מעלות — רק למנוע BE-3581 עם מקודד.
+  static const motorDegHelper = '''def _rk_mdeg(p,v,T):
+ g=getattr(motor,'GetMotorCode',None)
+ if not g:raise RuntimeError('NO_ENCODER_BE3581')
+ s=g(p);c=None;d=0;q=0;m=min(8,T*.04);u=1 if v>0 else -1;k=0
+ try:
+  while 1:
+   t=abs(g(p)-s);k+=1
+   if k==30 and t<2:raise RuntimeError('NO_ENCODER_BE3581')
+   if t>=T-m:break
+   x=v if T-t>T*.3 else u*min(abs(v),22)
+   if x!=c:motor.SetMotor(p,x);c=x
+   if t>q:d=0
+   else:d+=1
+   q=t
+   if k>30 and d>150:raise RuntimeError('ENCODER_STALLED')
+   rcu.SetWaitForTime(0.01)
+ finally:motor.SetMotorStop(p)
+''';
+
+  /// רק הפונקציות שהקוד באמת משתמש בהן.
+  static String helpersFor(String code) =>
+      (code.contains('_rk_sync(') ? syncHelper : '') + (code.contains('_rk_turn(') ? turnHelper : '') + (code.contains('_rk_mdeg(') ? motorDegHelper : '');
+
   static String _n(double v) => v.toStringAsFixed(1);
+
+  /// מהירות מתונה לפנייה מדויקת — במהירות גבוהה הרובוט ממשיך להסתובב מהתנופה.
+  static int turnSpeed(M5MotorConfig c) => c.speed.clamp(25, 40);
+  static int driveSpeed(M5MotorConfig c) => c.speed.clamp(30, 60);
 
   /// פנייה במקום: [deg] חיובי = ימינה, שלילי = שמאלה.
   static String turnCall(M5MotorConfig c, double deg) {
     final (sa, sb) = deg >= 0 ? c.signs(1, -1) : c.signs(-1, 1);
-    return '_rk_turn($sa, $sb, ${c.turnSpeed}, ${_n(c.turnMotorDegrees(deg))})';
+    return '_rk_turn($sa, $sb, ${turnSpeed(c)}, ${_n(c.turnMotorDegrees(deg))})';
   }
 
   /// נסיעה ישרה מסונכרנת למרחק (ס״מ). שלילי = אחורה.
   static String driveCmCall(M5MotorConfig c, double cm) {
     final (sa, sb) = cm >= 0 ? c.signs(1, 1) : c.signs(-1, -1);
-    return '_rk_sync($sa, $sb, ${math.max(c.speed, 30)}, 0, ${_n(c.distanceMotorDegrees(cm))})';
+    return '_rk_sync($sa, $sb, ${driveSpeed(c)}, 0, ${_n(c.distanceMotorDegrees(cm))})';
   }
 
   /// נסיעה ישרה מסונכרנת לפי זמן (שניות).
   static String driveSecondsCall(M5MotorConfig c, double seconds, {bool forward = true}) {
     final (sa, sb) = forward ? c.signs(1, 1) : c.signs(-1, -1);
-    return '_rk_sync($sa, $sb, ${math.max(c.speed, 30)}, ${(seconds.clamp(0.1, 60) * 50).round()}, 0)';
+    return '_rk_sync($sa, $sb, ${driveSpeed(c)}, ${(seconds.clamp(0.1, 60) * 50).round()}, 0)';
+  }
+
+  /// מנוע M1/M2 מסתובב [deg] מעלות (שלילי = הכיוון ההפוך). מנוע BE-3581 בלבד.
+  static String motorDegCall(M5MotorConfig c, int port, double deg) {
+    final v = c.speed.clamp(20, 60) * (deg >= 0 ? 1 : -1);
+    return '_rk_mdeg(${port == 2 ? 2 : 1}, $v, ${_n(deg.abs())})';
   }
 
   /// תוכנית שלמה לבקר עם פקודה אחת.
-  static String program(String call) => 'import rcu\nimport motor\n$helpers$call\n';
+  static String program(String call) => 'import rcu\nimport motor\n${helpersFor(call)}$call\n';
 }

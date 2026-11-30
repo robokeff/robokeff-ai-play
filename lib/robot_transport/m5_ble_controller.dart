@@ -320,7 +320,8 @@ class M5BleController extends RobotController {
   Future<void> _send(List<int> bytes) async {
     final c = _char;
     if (c == null) throw Exception('אין חיבור');
-    final withoutResponse = !c.properties.write && c.properties.writeWithoutResponse;
+    // בלי לחכות לאישור על כל חבילה (כשהבקר תומך) — העלאה מהירה פי כמה. BUSY → ניסיון חוזר למטה.
+    final withoutResponse = c.properties.writeWithoutResponse;
     // אנדרואיד: "WRITE_REQUEST_BUSY" = הכתיבה הקודמת עוד לא הסתיימה. מחכים קצת ומנסים שוב — לא מנתקים.
     for (var i = 0;; i++) {
       try {
@@ -514,7 +515,11 @@ class M5BleController extends RobotController {
     final gen = _stopGeneration;
     _pendingMotion = null;
     _log('precise $call');
-    await _exec(M5Motion.program(call), waitForResult: true, timeout: timeout, gen: gen);
+    final r = await _exec(M5Motion.program(call), waitForResult: true, timeout: timeout, gen: gen);
+    final err = r?.stderr ?? '';
+    if (err.contains('NO_ENCODER')) throw Exception('למנוע אין מקודד — סיבוב לפי מעלות עובד רק עם מנוע BE-3581');
+    if (err.contains('ENCODER_STALLED')) throw Exception('הגלגל לא זז (נתקע, או שאין לו מקודד)');
+    if (err.trim().isNotEmpty) throw Exception('שגיאה בבקר: ${err.trim().split('\n').last}');
   }
 
   /// פנייה במקום במעלות (חיובי = ימינה). מחכה עד שהרובוט סיים.
@@ -522,6 +527,9 @@ class M5BleController extends RobotController {
 
   /// נסיעה ישרה מסונכרנת למרחק (ס״מ, שלילי = אחורה).
   Future<void> driveCm(double cm) => _precise(M5Motion.driveCmCall(config, cm), Duration(seconds: 8 + (cm.abs() / 5).round()));
+
+  /// מנוע M1/M2 לפי מעלות (מנוע BE-3581 עם מקודד).
+  Future<void> motorDegrees(int port, double deg) => _precise(M5Motion.motorDegCall(config, port, deg), const Duration(seconds: 15));
 
   /// נסיעה ישרה מסונכרנת לפי זמן.
   Future<void> driveSeconds(double s, {bool forward = true}) =>

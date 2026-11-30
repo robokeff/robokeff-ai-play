@@ -1606,6 +1606,9 @@ class _GameHost extends BlockHost {
         _move(b.motor == RobotCommand.turnLeft ? RobotCommand.turnLeft : RobotCommand.turnRight, 1, d);
         await delay(d);
         _move(RobotCommand.stop, 0, Duration.zero);
+      case BlockType.motorDeg:
+        st._toast2('⚙️ M${b.times == 2 ? 2 : 1} ${b.value.round()}°');
+        await delay(Duration(milliseconds: (b.value.abs() / 360 * 1000).round().clamp(300, 4000)));
       case BlockType.driveCm:
       case BlockType.driveSync:
         final d = Duration(milliseconds: b.type == BlockType.driveCm ? (b.value.abs() * 50).round() : (b.seconds * 1000).round());

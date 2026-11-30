@@ -19,8 +19,9 @@ void main() {
     final c = M5MotorConfig(speed: 40, wheelCm: 6, trackCm: 12);
     expect(M5Motion.driveCmCall(c, 30), startsWith('_rk_sync(1, -1, 40, 0, 573.0)'));
     expect(M5Motion.driveCmCall(c, -20), startsWith('_rk_sync(-1, 1,'));
-    expect(M5Motion.turnCall(c, 90), '_rk_turn(1, 1, 55, 180.0)'); // ימינה: שני המנועים באותו סימן (מנוגד פיזית)
-    expect(M5Motion.turnCall(c, -90), '_rk_turn(-1, -1, 55, 180.0)');
+    expect(M5Motion.turnCall(c, 90), '_rk_turn(1, 1, 40, 180.0)'); // מהירות מתונה (25–40) // ימינה: שני המנועים באותו סימן (מנוגד פיזית)
+    expect(M5Motion.turnCall(c, -90), '_rk_turn(-1, -1, 40, 180.0)');
+    expect(M5Motion.turnCall(M5MotorConfig(speed: 100), 90), startsWith('_rk_turn(1, 1, 40,')); // גם בסרגל 100
     expect(M5Motion.driveSecondsCall(c, 2), '_rk_sync(1, -1, 40, 100, 0)');
   });
 
@@ -43,5 +44,18 @@ void main() {
     expect(VoiceParser.parse('תפנה שמאלה 45 מעלות', VoiceSettings())!.action, RobotAction.left45);
     expect(VoiceParser.parse('נסיעה ישרה', VoiceSettings())!.action, RobotAction.straightSync);
     expect(VoiceParser.parse('ימינה', VoiceSettings())!.action, RobotAction.right);
+  });
+
+  test('מנוע בודד לפי מעלות (BE-3581) ושליחת רק מה שצריך', () {
+    final c = M5MotorConfig(speed: 40);
+    expect(M5Motion.motorDegCall(c, 2, -360), '_rk_mdeg(2, -40, 360.0)');
+    final prog = M5Motion.program(M5Motion.turnCall(c, 90));
+    expect(prog, contains('def _rk_turn('));
+    expect(prog, isNot(contains('def _rk_sync(')));
+    expect(prog, isNot(contains('def _rk_mdeg(')));
+    expect(prog.length, lessThan(1200)); // העלאה מהירה
+    final b = Block.fromJson(Block(BlockType.motorDeg, times: 2, value: -90).toJson());
+    expect((b.times, b.value), (2, -90.0));
+    expect(BlockPython(c).compile([b]), contains('_rk_mdeg(2, -40, 90.0)'));
   });
 }

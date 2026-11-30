@@ -62,6 +62,8 @@ class BlockPython {
           out.writeln('$pad${M5Motion.turnCall(cfg, b.motor == RobotCommand.turnLeft ? -b.value.abs() : b.value.abs())}');
         case BlockType.driveCm:
           out.writeln('$pad${M5Motion.driveCmCall(cfg, b.motor == RobotCommand.backward ? -b.value.abs() : b.value.abs())}');
+        case BlockType.motorDeg:
+          out.writeln('$pad${M5Motion.motorDegCall(cfg, b.times, b.value)}');
         case BlockType.driveSync:
           out.writeln('$pad${M5Motion.driveSecondsCall(cfg, b.seconds, forward: b.motor != RobotCommand.backward)}');
         case BlockType.action when nonStopActions.containsKey(b.action):
@@ -161,7 +163,7 @@ def _rk_stop():
 def _rk_led(c):
     if sensor:
         sensor.SetFullColorLed(${M5Ports.led}, c)
-${M5Repl.touchHelper}${usesPrecise(program) ? M5Motion.helpers : ''}def _rk_read(f):
+${M5Repl.touchHelper}${M5Motion.helpersFor(body.toString())}def _rk_read(f):
     try:
         v = f()
         return v if isinstance(v, (int, float)) else (1 if v else 0)

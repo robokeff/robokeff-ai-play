@@ -12,6 +12,7 @@ enum BlockType {
   turnDeg, // פנייה במעלות (motor = ימינה/שמאלה, value = מעלות)
   driveCm, // נסיעה ישרה מסונכרנת למרחק (motor = קדימה/אחורה, value = ס״מ)
   driveSync, // נסיעה ישרה מסונכרנת לפי זמן (motor, seconds)
+  motorDeg, // מנוע M1/M2 לפי מעלות (times = יציאה, value = מעלות) — מנוע BE-3581
   action, // פעולה מוכנה (נפנוף, ריקוד…)
   motorOn, // להתחיל לנסוע/לפנות בלי לעצור
   stop, // לעצור
@@ -90,6 +91,7 @@ class Block {
         if (type == BlockType.motorOn || type == BlockType.turnDeg || type == BlockType.driveCm || type == BlockType.driveSync) 'm': motor.name,
         if (type == BlockType.turnDeg || type == BlockType.driveCm) 'v': value,
         if (type == BlockType.driveSync) 's': seconds,
+        if (type == BlockType.motorDeg) ...{'n': times, 'v': value},
         if (type == BlockType.led) 'l': led,
         if (type == BlockType.wait) 's': seconds,
         if (type == BlockType.repeat) 'n': times,
@@ -166,6 +168,7 @@ String describe(Block b) => switch (b.type) {
       BlockType.motorOn => '🚗 ${motorNames[b.motor]} (ממשיך)',
       BlockType.turnDeg => '${b.motor == RobotCommand.turnLeft ? '↰ שמאלה' : '↱ ימינה'} ${b.value.round()}°',
       BlockType.driveCm => '🎯 ${b.motor == RobotCommand.backward ? 'אחורה' : 'קדימה'} ישר ${b.value.round()} ס״מ',
+      BlockType.motorDeg => '⚙️ מנוע M${b.times == 2 ? 2 : 1} ${b.value.round()}° (BE-3581)',
       BlockType.driveSync => '🎯 ${b.motor == RobotCommand.backward ? 'אחורה' : 'קדימה'} ישר ${b.seconds % 1 == 0 ? b.seconds.toInt() : b.seconds} שניות',
       BlockType.stop => '■ עצור',
       BlockType.led => '💡 נורה: ${ledNames[b.led] ?? b.led}',
@@ -186,6 +189,7 @@ bool usesPrecise(List<Block> bs) => bs.any((b) =>
     b.type == BlockType.turnDeg ||
     b.type == BlockType.driveCm ||
     b.type == BlockType.driveSync ||
+    b.type == BlockType.motorDeg ||
     (b.type == BlockType.action && (preciseTurns.containsKey(b.action) || b.action == RobotAction.straightSync)) ||
     usesPrecise(b.body) ||
     usesPrecise(b.elseBody));
