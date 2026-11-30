@@ -380,8 +380,7 @@ class M5BleController extends RobotController {
   }
 
   /// מנגינה ברמקול של הבקר.
-  Future<void> playMelody(List<String> lines) => _exec('import rcu
-${lines.join('\n')}\n', timeout: const Duration(seconds: 30));
+  Future<void> playMelody(List<String> lines) => _exec('import rcu\n${lines.join('\n')}\n', timeout: const Duration(seconds: 30));
 
   /// בדיקת מנוע בודד (מסך בדיקות, גלגלים באוויר).
   Future<void> testMotor(int port, int speed, {double seconds = 1}) async {
