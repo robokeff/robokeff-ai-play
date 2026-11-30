@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 /// פרוטוקול MicroPython raw REPL של הבקר, לפי קוד האתר "מתכנתים בכיף" (גרסה 410).
 /// מקור: docs/m5_site_protocol.json. נגזר מקוד האתר — לא נבדק עדיין על בקר פיזי.
@@ -260,15 +261,23 @@ class M5MotorConfig {
   /// גלגל שמאל/ימין (-1..1) → מהירויות M1, M2 (שלמים, מוגבלים).
   (int, int) toPorts(double left, double right) => _ports(left, right, full: true);
 
+  /// פנייה במקום צריכה יותר כוח מנסיעה ישרה (הגלגלים מחליקים) — לפחות [minTurn].
+  static const minTurn = 55;
+  int get turnSpeed => math.max(speed.clamp(0, maxSpeed).toInt(), minTurn);
+
   /// ג'ויסטיק: יחסי בדיוק לתנועת האגודל (בלי "קפיצה" למהירות מלאה).
   (int, int) toPortsRaw(double left, double right) => _ports(left, right, full: false);
 
   (int, int) _ports(double left, double right, {required bool full}) {
     final s = speed.clamp(0, maxSpeed);
+    // גלגלים בכיוונים מנוגדים = פנייה במקום → כוח מינימלי לפנייה
+    final spin = left * right < 0;
+    final s0 = s;
+    final sEff = spin ? math.max(s0, minTurn) : s0;
     int lift(double v) {
       // כל פקודה אמיתית (קדימה/אחורה/פנייה) מקבלת את המהירות המלאה שנבחרה בסרגל
       final f = !full ? v.clamp(-1, 1) : (v.abs() >= 0.5 ? v.sign : v.clamp(-1, 1) * 2);
-      final x = (f * s).round();
+      final x = (f * sEff).round();
       if (x == 0) return 0;
       return x.abs() < minEffective ? x.sign * minEffective : x; // לא שולחים מהירות חלשה מדי
     }

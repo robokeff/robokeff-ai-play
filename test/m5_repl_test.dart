@@ -73,7 +73,7 @@ void main() {
     expect(c.toPorts(0.8, 0.8), (100, 100)); // גם כרטיסים ובלוקים מגיעים ל-100
     expect(M5MotorConfig(speed: 150, invertRight: false).toPorts(1, 1), (100, 100)); // מוגבל ל-100
     c.speed = 30;
-    expect(c.toPorts(1, -1), (30, -30));
+    expect(c.toPorts(1, -1), (55, -55)); // פנייה במקום — לפחות 55
     c.invertLeft = true;
     expect(c.toPorts(1, 1), (-30, 30));
     c.leftPort = 2;
@@ -93,7 +93,7 @@ void main() {
   test('ברירת מחדל: מנועים מנוגדים — קדימה = M1 ו-M2 הפוכים, פנייה = אותו כיוון', () {
     final c = M5MotorConfig(speed: 40);
     expect(c.toPorts(1, 1), (40, -40));
-    expect(c.toPorts(1, -1), (40, 40));
+    expect(c.toPorts(1, -1), (55, 55)); // פנייה — כוח מינימלי
     expect(M5MotorConfig.fromJson({}).invertRight, isTrue);
   });
 

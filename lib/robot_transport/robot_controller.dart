@@ -58,6 +58,7 @@ class VirtualRobot extends RobotController {
   RobotStatus get lastStatus => _last;
 
   bool get moving => _speed != 0 || _turn != 0;
+  double get speed => _speed;
 
   @override
   Future<void> connect() async => _status.add(_last);

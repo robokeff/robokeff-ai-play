@@ -31,10 +31,12 @@ class HandMagicGame {
     final bumped = robot.step(dt);
     if (bumped) {
       // מסתובב חצי סיבוב וממשיך פנימה — לא נתקע בקיר
+      // פונה אל מרכז הזירה (ובנסיעה אחורה — הגב למרכז) ונדחף פנימה, כדי שלא ייתקע בפינה
       bumps++;
-      robot.heading += math.pi;
-      robot.x += math.sin(robot.heading) * 0.03;
-      robot.y -= math.cos(robot.heading) * 0.03;
+      final toCenter = math.atan2(0.5 - robot.x, -(0.5 - robot.y));
+      robot.heading = robot.speed < 0 ? toCenter + math.pi : toCenter;
+      robot.x += (0.5 - robot.x) * 0.12;
+      robot.y += (0.5 - robot.y) * 0.12;
       return 'bump';
     }
     if (star.distanceTo(math.Point(robot.x, robot.y)) < pickRadius) {

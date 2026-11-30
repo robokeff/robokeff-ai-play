@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' show Rect, Size;
 
 import 'package:camera/camera.dart';
+import 'package:flutter/services.dart';
 import 'package:google_mlkit_barcode_scanning/google_mlkit_barcode_scanning.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:google_mlkit_pose_detection/google_mlkit_pose_detection.dart';
@@ -73,6 +74,10 @@ class VisionHub {
     final c = CameraController(cam, ResolutionPreset.high, enableAudio: false, imageFormatGroup: ImageFormatGroup.yuv420);
     await c.initialize();
     // פוקוס וחשיפה אוטומטיים — תמונה חדה לברקודים ולפנים
+    try {
+      // האפליקציה תמיד לאורך — גם המצלמה (אחרת כשמסובבים את הטלפון התמונה נמתחת ומסתובבת)
+      await c.lockCaptureOrientation(DeviceOrientation.portraitUp);
+    } catch (_) {}
     try {
       await c.setFocusMode(FocusMode.auto);
       await c.setExposureMode(ExposureMode.auto);
