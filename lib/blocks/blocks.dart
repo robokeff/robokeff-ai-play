@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import '../game_engine/actions.dart';
 import '../gesture_rules/gesture.dart';
+import '../media/led_drawing.dart';
+import '../media/melody.dart';
 
 /// סוגי בלוקים בתכנות של Aikeff.
 enum BlockType {
@@ -15,6 +17,8 @@ enum BlockType {
   forever, // לחזור לתמיד (עד עצירה / מגבלת זמן)
   ifSensor, // אם … אז … אחרת
   waitUntil, // לחכות עד ש…
+  drawing, // ציור על מסך הלד
+  melody, // מנגינה
 }
 
 enum SensorKind { distance, tiltX, tiltY, color, touchLeft, touchRight }
@@ -46,6 +50,9 @@ class Block {
   double value;
   List<Block> body;
   List<Block> elseBody;
+  LedDrawing? drawing;
+  double showSeconds;
+  Melody? melody;
 
   Block(this.type,
       {this.action = RobotAction.wave,
@@ -57,7 +64,10 @@ class Block {
       this.cmp = Cmp.less,
       this.value = 20,
       List<Block>? body,
-      List<Block>? elseBody})
+      List<Block>? elseBody,
+      this.drawing,
+      this.showSeconds = 1,
+      this.melody})
       : body = body ?? [],
         elseBody = elseBody ?? [];
 
@@ -71,6 +81,8 @@ class Block {
         if (type == BlockType.wait) 's': seconds,
         if (type == BlockType.repeat) 'n': times,
         if (type == BlockType.ifSensor || type == BlockType.waitUntil) ...{'sn': sensor.name, 'c': cmp.name, 'v': value},
+        if (type == BlockType.drawing && drawing != null) ...{'d': drawing!.toJson(), 'ds': showSeconds},
+        if (type == BlockType.melody && melody != null) 'ml': melody!.toJson(),
         if (body.isNotEmpty) 'b': body.map((b) => b.toJson()).toList(),
         if (elseBody.isNotEmpty) 'e': elseBody.map((b) => b.toJson()).toList(),
       };
@@ -90,7 +102,18 @@ class Block {
         value: (j['v'] as num?)?.toDouble() ?? 20,
         body: ((j['b'] as List?) ?? []).map((e) => Block.fromJson(e as Map<String, dynamic>)).toList(),
         elseBody: ((j['e'] as List?) ?? []).map((e) => Block.fromJson(e as Map<String, dynamic>)).toList(),
+        drawing: j['d'] == null ? null : _try(() => LedDrawing.fromJson(j['d'] as Map<String, dynamic>)),
+        showSeconds: (j['ds'] as num?)?.toDouble() ?? 1,
+        melody: j['ml'] == null ? null : _try(() => Melody.fromJson(j['ml'] as Map<String, dynamic>)),
       );
+
+  static T? _try<T>(T Function() f) {
+    try {
+      return f();
+    } catch (_) {
+      return null;
+    }
+  }
 
   Block copy() => Block.fromJson(toJson());
 }
@@ -122,6 +145,8 @@ String describe(Block b) => switch (b.type) {
       BlockType.forever => '♾ חזור לתמיד',
       BlockType.ifSensor => '❓ אם ${conditionText(b)}',
       BlockType.waitUntil => '⏳ חכה עד ש${conditionText(b)}',
+      BlockType.drawing => '🖼 ציור: ${b.drawing?.name ?? '—'} · ${b.showSeconds % 1 == 0 ? b.showSeconds.toInt() : b.showSeconds} ש׳',
+      BlockType.melody => '🎵 מנגינה: ${b.melody?.name ?? '—'}',
     };
 
 class BlockProgram {

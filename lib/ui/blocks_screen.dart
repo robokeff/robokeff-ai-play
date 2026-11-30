@@ -9,11 +9,16 @@ import '../blocks/runner.dart';
 import '../game_engine/actions.dart';
 import '../gesture_rules/gesture.dart';
 import '../m5_protocol/m5_repl.dart';
+import '../media/led_drawing.dart';
+import '../media/melody.dart';
+import '../media/tone_player.dart';
 import '../main.dart';
 import '../robot_transport/robot_controller.dart';
 import 'theme.dart';
 
 String _key() => 'blocks_v1_${app.current?.id ?? 'guest'}';
+List<LedDrawing> loadDrawingsForPalette() => LedDrawing.decodeLibrary(app.pins.prefs.getString(LedDrawing.storageKey));
+List<Melody> loadMelodiesForPalette() => Melody.decodeLibrary(app.pins.prefs.getString(Melody.storageKey));
 List<BlockProgram> loadPrograms() => BlockProgram.decodeAll(app.pins.prefs.getString(_key()));
 Future<void> savePrograms(List<BlockProgram> ps) => app.pins.prefs.setString(_key(), BlockProgram.encodeAll(ps));
 
@@ -23,6 +28,7 @@ Color blockColor(BlockType t) => switch (t) {
       BlockType.wait || BlockType.waitUntil => const Color(0xFF0891B2),
       BlockType.repeat || BlockType.forever => const Color(0xFF7C3AED),
       BlockType.ifSensor => const Color(0xFF1F8A5B),
+      BlockType.drawing || BlockType.melody => const Color(0xFFC0306A),
     };
 
 bool usesMotors(List<Block> bs) => bs.any((b) =>
@@ -144,7 +150,7 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
     if (b == null) return;
     into.add(b);
     _save();
-    if (b.type != BlockType.action && b.type != BlockType.stop && b.type != BlockType.beep && b.type != BlockType.forever) {
+    if (b.type != BlockType.action && b.type != BlockType.stop && b.type != BlockType.beep && b.type != BlockType.forever && b.type != BlockType.melody) {
       await _edit(b);
     }
   }
@@ -347,6 +353,10 @@ class _Palette extends StatelessWidget {
           ]),
           group('אור וצליל', [for (final c in [2, 1, 3, 4, 7, 0]) Block(BlockType.led, led: c), Block(BlockType.beep)]),
           group('לולאות והמתנה', [Block(BlockType.repeat), Block(BlockType.forever), Block(BlockType.wait)]),
+          group('ציורים ומנגינות', [
+            for (final d in [...loadDrawingsForPalette(), ...LedDrawing.presets].take(12)) Block(BlockType.drawing, drawing: d, showSeconds: 2),
+            for (final m in [...loadMelodiesForPalette(), ...Melody.presets].take(14)) Block(BlockType.melody, melody: m),
+          ]),
           group('חיישנים', [
             Block(BlockType.ifSensor, sensor: SensorKind.distance, cmp: Cmp.less, value: 15),
             Block(BlockType.waitUntil, sensor: SensorKind.distance, cmp: Cmp.less, value: 15),
@@ -449,6 +459,11 @@ class _BlockEditorState extends State<_BlockEditor> {
                 style: TextStyle(color: RK.muted, fontSize: 13)),
           ],
         ]);
+      case BlockType.drawing:
+        children.addAll([
+          const Text('כמה זמן להציג את הציור?'),
+          Slider(min: 0.5, max: 20, divisions: 39, label: '${b.showSeconds}', value: b.showSeconds.clamp(0.5, 20), onChanged: (v) => setState(() => b.showSeconds = (v * 2).round() / 2)),
+        ]);
       default:
         children.add(Text('לבלוק הזה אין הגדרות.', style: TextStyle(color: RK.muted)));
     }
@@ -485,6 +500,7 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
   bool _running = false;
   int _led = 0;
   String? _toast;
+  LedDrawing? _shownDrawing;
   // חיישנים מדומים
   double _tiltX = 0, _tiltY = 0, _color = 0;
   bool _touchL = false, _touchR = false;
@@ -555,6 +571,7 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
   }
 
   void _stop() {
+    TonePlayer.stop();
     _runner?.cancel();
     robot.stop();
     if (widget.onRobot) app.m5.stop().catchError((_) {});
@@ -623,6 +640,21 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
   }
 
   @override
+  Future<void> drawing(LedDrawing d, double seconds) async {
+    setState(() => _shownDrawing = d);
+    await delay(Duration(milliseconds: (seconds * 1000).round()));
+    if (mounted) setState(() => _shownDrawing = null);
+  }
+
+  @override
+  Future<void> melody(Melody m) async {
+    try {
+      await TonePlayer.play(m);
+    } catch (_) {}
+    await delay(Duration(milliseconds: (m.totalSeconds * 1000).round()));
+  }
+
+  @override
   Future<double?> sensor(SensorKind k) async => switch (k) {
         SensorKind.distance => simDistance,
         SensorKind.tiltX => _tiltX,
@@ -669,6 +701,8 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
                       child: Text('מרחק: ${simDistance.round()} ס״מ', style: const TextStyle(color: Colors.white)),
                     ),
                   ),
+                  if (_shownDrawing != null)
+                    Positioned(right: 10, top: 10, child: _MiniLed(_shownDrawing!)),
                   if (_toast != null)
                     Center(
                       child: Container(
@@ -751,6 +785,31 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
       ),
     );
   }
+}
+
+class _MiniLed extends StatelessWidget {
+  final LedDrawing d;
+  const _MiniLed(this.d);
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(5),
+        decoration: BoxDecoration(color: const Color(0xFF29194C), borderRadius: BorderRadius.circular(10)),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (var y = 0; y < 5; y++)
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                for (var x = 0; x < 7; x++)
+                  Container(
+                    width: 11,
+                    height: 11,
+                    margin: const EdgeInsets.all(1.5),
+                    decoration: BoxDecoration(color: d.at(x, y) ? Colors.white : const Color(0xFF604298), borderRadius: BorderRadius.circular(2)),
+                  ),
+              ]),
+          ]),
+        ),
+      );
 }
 
 class _TouchPad extends StatelessWidget {

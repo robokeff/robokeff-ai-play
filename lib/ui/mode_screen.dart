@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../main.dart';
 import 'blocks_screen.dart';
 import 'cards_screen.dart';
+import 'gallery_screen.dart';
 import 'connect_screen.dart';
 import 'hand_magic_screen.dart';
 import 'rules_screen.dart';
@@ -64,6 +65,13 @@ class ModeScreen extends StatelessWidget {
               subtitle: 'לולאות, תנאים וחיישנים: מרחק, הטיה, צבע ומגע — במסך או ברובוט.',
               icon: Icons.extension,
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BlocksHomeScreen())),
+            ),            const SizedBox(height: 14),
+            _ModeCard(
+              color: const Color(0xFFC0306A),
+              title: 'גלריית ציורים ומנגינות',
+              subtitle: 'מציירים למסך הלד של הרובוט ומלחינים מנגינות — ומוסיפים לתוכניות.',
+              icon: Icons.palette,
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const GalleryScreen())),
             ),            const SizedBox(height: 14),
             _ModeCard(
               color: const Color(0xFFD7263D),

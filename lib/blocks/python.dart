@@ -84,6 +84,19 @@ class BlockPython {
             out.writeln('${pad}else:');
             _emit(b.elseBody, depth + 1, out);
           }
+        case BlockType.drawing:
+          final d = b.drawing;
+          out.writeln(d == null ? '${pad}pass' : '$pad${d.python(b.showSeconds)}');
+        case BlockType.melody:
+          final m = b.melody;
+          if (m == null) {
+            out.writeln('${pad}pass');
+          } else {
+            for (final line in m.pythonLines()) {
+              out.writeln('${pad}_rk_check()');
+              out.writeln('$pad$line');
+            }
+          }
         case BlockType.waitUntil:
           out.writeln('${pad}while not (${condition(b)}):');
           out.writeln('$pad    _rk_wait(0.05)');

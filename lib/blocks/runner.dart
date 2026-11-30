@@ -1,3 +1,5 @@
+import '../media/led_drawing.dart';
+import '../media/melody.dart';
 import 'blocks.dart';
 
 /// מה שהמפרש צריך מהסביבה (רובוט במסך, או בדיקות).
@@ -7,6 +9,12 @@ abstract class BlockHost {
   Future<double?> sensor(SensorKind k);
   Future<void> delay(Duration d);
   void onBlock(Block b) {}
+
+  /// ציור על המסך לזמן מוגבל (ברירת מחדל: רק ממתינים).
+  Future<void> drawing(LedDrawing d, double seconds) => delay(Duration(milliseconds: (seconds * 1000).round()));
+
+  /// מנגינה (ברירת מחדל: רק ממתינים את אורך המנגינה).
+  Future<void> melody(Melody m) => delay(Duration(milliseconds: (m.totalSeconds * 1000).round()));
 }
 
 class RunCancelled implements Exception {}
@@ -97,6 +105,12 @@ class BlockRunner {
         }
       case BlockType.ifSensor:
         await _list(await test(b) ? b.body : b.elseBody);
+      case BlockType.drawing:
+        final d = b.drawing;
+        if (d != null) await host.drawing(d, b.showSeconds.clamp(0.1, 60).toDouble());
+      case BlockType.melody:
+        final m = b.melody;
+        if (m != null) await host.melody(m);
       case BlockType.waitUntil:
         while (!await test(b)) {
           _guard();
