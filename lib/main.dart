@@ -12,6 +12,7 @@ import 'game_engine/actions.dart';
 import 'game_engine/rules.dart';
 import 'blocks/blocks.dart';
 import 'voice/voice_commands.dart';
+import 'vision/camera_rules.dart';
 import 'ui/welcome_screen.dart';
 import 'ui/theme.dart';
 
@@ -101,6 +102,37 @@ class AppState extends ChangeNotifier {
       all[code] = p;
     }
     return pins.prefs.setString('card_programs_v1', jsonEncode({for (final e in all.entries) e.key: e.value.map((b) => b.toJson()).toList()}));
+  }
+
+  /// מה עושות תנועות הגוף הנוספות (ידיים פתוחות/שלובות, הרמת רגל).
+  static const poseMoveDefaults = {
+    PoseMove.armsOpen: [RobotAction.spin],
+    PoseMove.armsCrossed: [RobotAction.stop],
+    PoseMove.rightLeg: [RobotAction.right],
+    PoseMove.leftLeg: [RobotAction.left],
+  };
+  List<RobotAction> poseMoveActions(PoseMove m) {
+    try {
+      final j = jsonDecode(pins.prefs.getString('pose_moves_v1') ?? '{}') as Map<String, dynamic>;
+      final l = j[m.name] as List?;
+      if (l != null) return l.map((n) => RobotAction.values.where((a) => a.name == n).firstOrNull).whereType<RobotAction>().toList();
+    } catch (_) {}
+    return poseMoveDefaults[m]!;
+  }
+
+  Future<void> setPoseMoveActions(PoseMove m, List<RobotAction>? acts) {
+    Map<String, dynamic> j;
+    try {
+      j = jsonDecode(pins.prefs.getString('pose_moves_v1') ?? '{}') as Map<String, dynamic>;
+    } catch (_) {
+      j = {};
+    }
+    if (acts == null) {
+      j.remove(m.name);
+    } else {
+      j[m.name] = acts.take(6).map((a) => a.name).toList();
+    }
+    return pins.prefs.setString('pose_moves_v1', jsonEncode(j));
   }
 
   /// איפה מתנגנים צלילים ומנגינות של כללים וכרטיסים: 0 = טלפון ורובוט, 1 = רק טלפון, 2 = רק רובוט.

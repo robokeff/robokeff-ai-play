@@ -62,17 +62,39 @@ class _M5DriveSettingsState extends State<M5DriveSettings> {
             _changed();
           },
         ),
+        SwitchListTile(
+          title: const Text('פניות הפוכות (ימינה ↔ שמאלה)'),
+          subtitle: Text('אם "ימינה" מסובב את הרובוט שמאלה — מדליקים כאן', style: TextStyle(color: RK.muted, fontSize: 13)),
+          value: cfg.leftPort == 2,
+          onChanged: (v) {
+            cfg.leftPort = v ? 2 : 1;
+            _changed();
+          },
+        ),
+        if (app.m5.isConnected)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            child: Row(children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => app.m5.turn(-1, maxDuration: const Duration(milliseconds: 700)).catchError((_) {}),
+                  icon: const Icon(Icons.turn_left),
+                  label: const Text('בדיקה: שמאלה'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => app.m5.turn(1, maxDuration: const Duration(milliseconds: 700)).catchError((_) {}),
+                  icon: const Icon(Icons.turn_right),
+                  label: const Text('בדיקה: ימינה'),
+                ),
+              ),
+            ]),
+          ),
         ExpansionTile(
           title: const Text('הגדרות מתקדמות'),
           children: [
-            SwitchListTile(
-              title: const Text('גלגל שמאל על M2 (במקום M1)'),
-              value: cfg.leftPort == 2,
-              onChanged: (v) {
-                cfg.leftPort = v ? 2 : 1;
-                _changed();
-              },
-            ),
             SwitchListTile(
               title: const Text('להפוך כיוון גלגל שמאל'),
               value: cfg.invertLeft,

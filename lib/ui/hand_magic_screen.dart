@@ -119,6 +119,8 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
       _handSub = tracker.results.listen((r) {
         _hand = r.hand;
         _detail = r.detail;
+        _pose = (_mode == CameraMode.pose || _mode == CameraMode.jump) ? r.pose : null; // שלד — גם בקפיצה
+        if (_mode == CameraMode.pose) _onPoseMove(r.poseMove);
         if (_mode == CameraMode.jump) {
           // קפיצה = דהירה קצרה, ישירות (אירוע חד־פעמי ולא מחווה מתמשכת)
           if (r.jumped && !_emergency) {
@@ -136,7 +138,6 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
         }
         _ball = _mode == CameraMode.ball ? r.ball : null;
         _faceBox = (_mode == CameraMode.face || _mode == CameraMode.expressions) ? r.faceBox : null;
-        _pose = (_mode == CameraMode.pose || _mode == CameraMode.jump) ? r.pose : null;
         if (_mode == CameraMode.color && r.shownColor != null) _paintRobot(r.shownColor!);
         // הדמות מחקה ידיים (מצב גוף) וראש (מצב פנים)
         human.mimicL = _figure && _mode == CameraMode.pose ? r.armL : null;
@@ -504,6 +505,36 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
   }
 
   void _setRobotColor(Color c) => setState(() => _robotColor = c);
+
+  // ================= תנועות גוף נוספות =================
+  PoseMove? _moveCand, _moveFired;
+  int _moveCount = 0;
+
+  void _onPoseMove(PoseMove? m) {
+    if (m != _moveCand) {
+      _moveCand = m;
+      _moveCount = 0;
+    }
+    if (m == null) {
+      _moveFired = null;
+      return;
+    }
+    if (++_moveCount >= 4 && m != _moveFired) {
+      _moveFired = m;
+      final acts = app.poseMoveActions(m);
+      if (acts.contains(RobotAction.stop) && acts.length == 1) {
+        _programToken++;
+        _programRunning = false;
+        engine.forceStop(DateTime.now());
+        robot.stop();
+        human.stand();
+        if (widget.useM5) _sendToM5(RobotCommand.stop);
+        _toast2('${poseMoveEmoji[m]} עצור');
+      } else {
+        _runActions(acts, poseMoveNames[m]!);
+      }
+    }
+  }
 
   // ================= ג'ויסטיק =================
 

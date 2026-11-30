@@ -25,6 +25,7 @@ class VisionResult {
   final int? shownColor; // הצבע שמראים למצלמה (ARGB) — הרובוט נצבע בו
   final Rect? faceBox; // מסגרת הפנים (0..1, כמו שרואים על המסך)
   final Map<String, Pt>? pose; // נקודות הגוף (0..1, כמו שרואים על המסך)
+  final PoseMove? poseMove; // ידיים פתוחות / שלובות / הרמת רגל
   const VisionResult(this.gesture,
       {this.hand,
       this.detail = '',
@@ -36,7 +37,8 @@ class VisionResult {
       this.ball,
       this.shownColor,
       this.faceBox,
-      this.pose});
+      this.pose,
+      this.poseMove});
 }
 
 /// מצלמה אחת לכל המצבים. הכול על המכשיר — אין שמירה ואין שליחה של תמונות.
@@ -133,12 +135,17 @@ class VisionHub {
             final p = poses.first.landmarks;
             Pt? pt(PoseLandmarkType t) => p[t] == null ? null : Pt(p[t]!.x, p[t]!.y);
             final screenPose = _normPose(p, image, c);
+            final move = classifyPoseMove({
+              for (final e in _poseKeys.entries)
+                if (p[e.key] != null && p[e.key]!.likelihood > 0.4) e.value: Pt(p[e.key]!.x, p[e.key]!.y),
+            });
             final ls = pt(PoseLandmarkType.leftShoulder), rs = pt(PoseLandmarkType.rightShoulder);
             if (mode == CameraMode.pose) {
               final lw = pt(PoseLandmarkType.leftWrist), rw = pt(PoseLandmarkType.rightWrist);
               _out.add(VisionResult(
-                classifyPose(lWrist: lw, rWrist: rw, lShoulder: ls, rShoulder: rs, mirrored: frontCamera),
-                detail: 'רואים גוף',
+                move != null ? Gesture.none : classifyPose(lWrist: lw, rWrist: rw, lShoulder: ls, rShoulder: rs, mirrored: frontCamera),
+                detail: move != null ? poseMoveNames[move]! : 'רואים גוף',
+                poseMove: move,
                 armL: armAngle(ls, lw),
                 armR: armAngle(rs, rw),
                 pose: screenPose,

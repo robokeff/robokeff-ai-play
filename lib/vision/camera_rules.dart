@@ -18,7 +18,7 @@ const cameraModes = <CameraMode, CameraModeInfo>{
   CameraMode.hand: CameraModeInfo('יד', 'הראו כף יד למצלמה', [('יד פתוחה', 'קדימה'), ('אגרוף', 'עצור'), ('יד בצד', 'פנייה')]),
   CameraMode.face: CameraModeInfo('פנים', 'הסתכלו למצלמה', [('ראש ישר', 'קדימה'), ('סיבוב או הטיית ראש', 'פנייה'), ('הסתכלות למטה', 'עצור')]),
   CameraMode.expressions: CameraModeInfo('הבעות', 'חייכו למצלמה', [('חיוך', 'קדימה'), ('עיניים עצומות', 'עצור'), ('קריצה', 'פנייה')]),
-  CameraMode.pose: CameraModeInfo('גוף', 'עמדו רחוק כך שכל פלג הגוף העליון בתמונה', [('שתי ידיים למעלה', 'קדימה'), ('יד אחת לצד', 'פנייה'), ('ידיים למטה', 'עצור')]),
+  CameraMode.pose: CameraModeInfo('גוף', 'עמדו רחוק כך שכל הגוף בתמונה (גם הרגליים)', [('שתי ידיים למעלה', 'קדימה'), ('יד אחת לצד', 'פנייה'), ('ידיים למטה', 'עצור'), ('ידיים פתוחות 180°', 'סיבוב'), ('ידיים שלובות', 'עצור'), ('הרמת רגל ימין/שמאל', 'ימינה/שמאלה')]),
   CameraMode.jump: CameraModeInfo('קפיצה', 'עמדו רחוק וקפצו במקום', [('קפיצה', 'דהירה קצרה'), ('עומדים', 'עצור')]),
   CameraMode.color: CameraModeInfo('צבעים', 'הראו כרטיס צבעוני במרכז המסך', [('ירוק', 'קדימה'), ('אדום', 'עצור'), ('כחול', 'שמאלה'), ('צהוב', 'ימינה'), ('כל צבע', 'הרובוט נצבע בו')]),
   CameraMode.cards: CameraModeInfo('כרטיסים', 'הראו כרטיס Robokeff עם קוד QR', [('תמרורים', 'עצור, סע, פנה'), ('מספרים', 'צעדים קדימה'), ('צורות', 'נוסע בצורה'), ('חיות ודמויות', 'תנועה מיוחדת')]),
@@ -244,3 +244,45 @@ class JumpDetector {
 
 /// כרטיס QR של Robokeff → מחווה (רק לכרטיסים "רציפים" כמו קדימה/עצור).
 Gesture cardToGesture(String? text) => cardFromQr(text)?.gesture ?? Gesture.none;
+
+
+/// תנועות גוף נוספות (מעבר לארבעת הסימנים): ידיים פתוחות לצדדים, ידיים שלובות, הרמת רגל.
+enum PoseMove { armsOpen, armsCrossed, rightLeg, leftLeg }
+
+const poseMoveNames = {
+  PoseMove.armsOpen: 'ידיים פתוחות לצדדים (180°)',
+  PoseMove.armsCrossed: 'ידיים שלובות',
+  PoseMove.rightLeg: 'הרמת רגל ימין',
+  PoseMove.leftLeg: 'הרמת רגל שמאל',
+};
+
+const poseMoveEmoji = {PoseMove.armsOpen: '🙆', PoseMove.armsCrossed: '🙅', PoseMove.rightLeg: '🦵', PoseMove.leftLeg: '🦵'};
+
+/// מפתחות: ls/rs כתפיים, lw/rw שורש כף יד, lh/rh ירכיים, lk/rk ברכיים, la/ra קרסוליים (צד של האדם, בפיקסלים).
+PoseMove? classifyPoseMove(Map<String, Pt> p) {
+  final ls = p['ls'], rs = p['rs'];
+  if (ls == null || rs == null) return null;
+  final sw = (ls.x - rs.x).abs();
+  if (sw < 1) return null;
+  final lh = p['lh'], rh = p['rh'];
+  final shoulderY = (ls.y + rs.y) / 2;
+  final hipY = lh != null && rh != null ? (lh.y + rh.y) / 2 : shoulderY + sw * 1.6;
+  final torso = (hipY - shoulderY).abs().clamp(sw * 0.8, sw * 3).toDouble();
+  // רגל מורמת: הברך (או הקרסול) גבוהה בהרבה מהשנייה
+  final lk = p['lk'], rk = p['rk'], la = p['la'], ra = p['ra'];
+  bool raised(Pt? k, Pt? ok, Pt? a, Pt? oa) =>
+      (k != null && ok != null && k.y < ok.y - torso * 0.28) || (a != null && oa != null && a.y < oa.y - torso * 0.4);
+  final rUp = raised(rk, lk, ra, la), lUp = raised(lk, rk, la, ra);
+  if (rUp && !lUp) return PoseMove.rightLeg;
+  if (lUp && !rUp) return PoseMove.leftLeg;
+  final lw = p['lw'], rw = p['rw'];
+  if (lw == null || rw == null) return null;
+  // ידיים פתוחות: שתי הידיים בגובה הכתפיים ורחוקות זו מזו (קו ישר)
+  final level = (lw.y - ls.y).abs() < torso * 0.35 && (rw.y - rs.y).abs() < torso * 0.35;
+  if (level && (lw.x - rw.x).abs() > sw * 2.6) return PoseMove.armsOpen;
+  // ידיים שלובות: הידיים מול החזה וכל יד עברה לצד השני
+  final chest = lw.y > shoulderY - torso * 0.15 && lw.y < hipY && rw.y > shoulderY - torso * 0.15 && rw.y < hipY;
+  final crossed = (lw.x - rw.x).sign != (ls.x - rs.x).sign && (lw.x - rw.x).abs() > sw * 0.1;
+  if (chest && crossed) return PoseMove.armsCrossed;
+  return null;
+}

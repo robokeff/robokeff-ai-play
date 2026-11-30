@@ -55,6 +55,52 @@ class _RulesScreenState extends State<RulesScreen> {
     await _save();
   }
 
+  Future<void> _editMove(PoseMove m) async {
+    var list = [...app.poseMoveActions(m)];
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text('${poseMoveEmoji[m]} ${poseMoveNames[m]}', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 8),
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                for (final (i, a) in list.indexed)
+                  InputChip(label: Text('${i + 1}. ${actionInfo[a]!.emoji} ${actionInfo[a]!.name}'), onDeleted: () => setSheet(() => list.removeAt(i))),
+              ]),
+              const Divider(height: 22),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final a in RobotAction.values)
+                  ActionChip(label: Text('${actionInfo[a]!.emoji} ${actionInfo[a]!.name}'), onPressed: list.length >= 6 ? null : () => setSheet(() => list.add(a))),
+              ]),
+              const SizedBox(height: 14),
+              Row(children: [
+                Expanded(child: FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('שמירה'))),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () {
+                      list = [];
+                      Navigator.pop(ctx, true);
+                    },
+                    child: const Text('ברירת מחדל'),
+                  ),
+                ),
+              ]),
+            ]),
+          ),
+        ),
+      ),
+    );
+    if (ok != true) return;
+    await app.setPoseMoveActions(m, list.isEmpty ? null : list);
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final modeKey = mode.name;
@@ -148,6 +194,22 @@ class _RulesScreenState extends State<RulesScreen> {
                 ]),
               ),
             ),
+          if (mode == CameraMode.pose) ...[
+            const SizedBox(height: 18),
+            const Text('תנועות גוף נוספות', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            Text('ידיים פתוחות לצדדים, ידיים שלובות, הרמת רגל ימין או שמאל. לוחצים כדי לקבוע מה קורה.', style: TextStyle(color: RK.muted)),
+            const SizedBox(height: 6),
+            for (final m in PoseMove.values)
+              Card(
+                child: ListTile(
+                  leading: Text(poseMoveEmoji[m]!, style: const TextStyle(fontSize: 28)),
+                  title: Text(poseMoveNames[m]!, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: Text(app.poseMoveActions(m).map((a) => '${actionInfo[a]!.emoji} ${actionInfo[a]!.name}').join(' ← ')),
+                  trailing: const Icon(Icons.edit),
+                  onTap: () => _editMove(m),
+                ),
+              ),
+          ],
           // ---------- בטלפון וברובוט ----------
           const SizedBox(height: 18),
           const Text('בטלפון וברובוט', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
