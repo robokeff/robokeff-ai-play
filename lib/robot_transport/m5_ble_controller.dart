@@ -189,7 +189,8 @@ class M5BleController extends RobotController {
     Object? err;
     for (var i = 0; i < 3; i++) {
       try {
-        if (!d.isConnected) await d.connect(timeout: const Duration(seconds: 10), autoConnect: false);
+        // mtu: null — בלי לבקש חבילות גדולות; בקרים כמו M5 נתקעים על זה (timeout / 133)
+        if (!d.isConnected) await d.connect(timeout: const Duration(seconds: 12), autoConnect: false, mtu: null);
         err = null;
         break;
       } catch (e) {
@@ -198,6 +199,12 @@ class M5BleController extends RobotController {
         try {
           await d.disconnect(); // משחרר חיבור תקוע לפני ניסיון נוסף
         } catch (_) {}
+        // שגיאת 133/147 באנדרואיד: מנקים את זיכרון החיבור של הטלפון לבקר
+        if ('$e'.contains('133') || '$e'.contains('147')) {
+          try {
+            await d.clearGattCache();
+          } catch (_) {}
+        }
         await Future<void>.delayed(Duration(milliseconds: 300 << i));
       }
     }
@@ -385,8 +392,27 @@ class M5BleController extends RobotController {
       await _waitRaw((b) => M5Repl.result(b) != null, timeout);
       return M5Repl.result(_raw);
     });
-    _lock = job.then((_) {}, onError: (_) {});
+    _lock = job.then((_) {
+      _timeouts = 0;
+    }, onError: (Object e) {
+      if (e is TimeoutException) _onTimeout();
+    });
     return job;
+  }
+
+  // ---- "הבקר לא ענה": מאתחלים, ואם חוזר — מתחברים מחדש ----
+  int _timeouts = 0;
+
+  void _onTimeout() {
+    _timeouts++;
+    _replReady = false;
+    _programRunning = true; // בפקודה הבאה: Ctrl-C וכניסה מחדש למצב הקוד
+    _driverActive = false;
+    if (_timeouts >= 2 && !_userClosed && _device != null) {
+      _timeouts = 0;
+      _log('הבקר לא עונה פעמיים ברצף — מתחברים מחדש');
+      _device!.disconnect().catchError((_) {}); // מפעיל את לולאת החיבור-מחדש
+    }
   }
 
   /// קורא ערך חיישן שמודפס כ-ROBOKEFF_VALUE:<ערך>.

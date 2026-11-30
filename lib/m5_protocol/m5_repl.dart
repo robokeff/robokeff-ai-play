@@ -251,6 +251,9 @@ class M5MotorConfig {
   static const maxSpeed = 100;
   Duration pulse;
 
+  /// ימינה↔שמאלה הפוכים (בלי לשנות קדימה/אחורה).
+  bool swapTurns = false;
+
   /// מידות הרובוט לתנועה מדויקת (ס״מ): קוטר גלגל, רוחב בין מרכזי הגלגלים, ומקדם כיול לפנייה.
   double wheelCm, trackCm, turnCal;
 
@@ -292,6 +295,7 @@ class M5MotorConfig {
   (int, int) toPortsRaw(double left, double right) => _ports(left, right, full: false);
 
   (int, int) _ports(double left, double right, {required bool full}) {
+    if (swapTurns) (left, right) = (right, left); // רק הפניות מתהפכות — קדימה נשאר קדימה
     final s = speed.clamp(0, maxSpeed);
     // גלגלים בכיוונים מנוגדים = פנייה במקום → כוח מינימלי לפנייה
     final spin = left * right < 0;
@@ -313,8 +317,9 @@ class M5MotorConfig {
   }
 
   Map<String, dynamic> toJson() =>
-      {'leftPort': leftPort, 'invertLeft': invertLeft, 'invertRight': invertRight, 'speed': speed, 'wheelCm': wheelCm, 'trackCm': trackCm, 'turnCal': turnCal};
-  static M5MotorConfig fromJson(Map<String, dynamic> j) => M5MotorConfig(
+      {'swapTurns': swapTurns, 'leftPort': leftPort, 'invertLeft': invertLeft, 'invertRight': invertRight, 'speed': speed, 'wheelCm': wheelCm, 'trackCm': trackCm, 'turnCal': turnCal};
+  static M5MotorConfig fromJson(Map<String, dynamic> j) {
+    final c = M5MotorConfig(
         leftPort: j['leftPort'] as int? ?? 1,
         invertLeft: j['invertLeft'] as bool? ?? false,
         invertRight: j['invertRight'] as bool? ?? true,
@@ -323,6 +328,14 @@ class M5MotorConfig {
         trackCm: (j['trackCm'] as num?)?.toDouble() ?? 12,
         turnCal: (j['turnCal'] as num?)?.toDouble() ?? 1.0,
       );
+    c.swapTurns = j['swapTurns'] as bool? ?? false;
+    // מעבר מגרסה ישנה: "פניות הפוכות" החליף M1/M2 — וזה הפך גם את קדימה. עכשיו זו הגדרה נפרדת.
+    if (!j.containsKey('swapTurns') && c.leftPort == 2) {
+      c.leftPort = 1;
+      c.swapTurns = true;
+    }
+    return c;
+  }
 }
 
 

@@ -122,4 +122,17 @@ void main() {
     expect(M5Repl.touchProbe, contains('(3)'));
     M5Ports.fromJson({});
   });
+
+  test('פניות הפוכות לא הופכות את קדימה (ומעבר מהגדרה ישנה)', () {
+    final c = M5MotorConfig(speed: 50); // M5 רגיל: מנועים במראה
+    final fwd = c.toPorts(1, 1), right = c.toPorts(1, -1);
+    c.swapTurns = true;
+    expect(c.toPorts(1, 1), fwd); // קדימה לא השתנה
+    expect(c.toPorts(1, -1), c.toPorts(-1, 1) == right ? isNot(right) : isNot(right));
+    final old = M5MotorConfig.fromJson({'leftPort': 2, 'invertRight': true, 'speed': 50});
+    expect(old.leftPort, 1);
+    expect(old.swapTurns, isTrue);
+    expect(old.toPorts(1, 1), fwd);
+    expect(M5MotorConfig.fromJson(old.toJson()).swapTurns, isTrue);
+  });
 }

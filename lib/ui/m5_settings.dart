@@ -53,44 +53,50 @@ class _M5DriveSettingsState extends State<M5DriveSettings> {
           onChanged: _toggleMotion,
         ),
         M5SpeedSlider(onChanged: widget.onChanged),
+        // כיוונים — חלים על הכול: שלט, מחוות, קול, בלוקים ופניות במעלות
         SwitchListTile(
-          title: const Text('מנועים מנוגדים (קדימה = M1 ו-M2 הפוכים)'),
-          subtitle: Text('ברובוט M5 הרגיל זה מופעל', style: TextStyle(color: RK.muted, fontSize: 13)),
-          value: cfg.invertRight != cfg.invertLeft,
-          onChanged: (v) {
-            cfg.invertLeft = false;
-            cfg.invertRight = v;
+          title: const Text('קדימה ↔ אחורה הפוכים'),
+          subtitle: Text('אם "קדימה" נוסע אחורה — מדליקים כאן', style: TextStyle(color: RK.muted, fontSize: 13)),
+          value: cfg.invertLeft,
+          onChanged: (_) {
+            cfg.invertLeft = !cfg.invertLeft;
+            cfg.invertRight = !cfg.invertRight;
             _changed();
           },
         ),
         SwitchListTile(
-          title: const Text('פניות הפוכות (ימינה ↔ שמאלה)'),
-          subtitle: Text('אם "ימינה" מסובב את הרובוט שמאלה — מדליקים כאן', style: TextStyle(color: RK.muted, fontSize: 13)),
-          value: cfg.leftPort == 2,
+          title: const Text('ימינה ↔ שמאלה הפוכים'),
+          subtitle: Text('אם "ימינה" מסובב שמאלה — מדליקים כאן (קדימה לא משתנה)', style: TextStyle(color: RK.muted, fontSize: 13)),
+          value: cfg.swapTurns,
           onChanged: (v) {
-            cfg.leftPort = v ? 2 : 1;
+            cfg.swapTurns = v;
             _changed();
           },
         ),
         if (app.m5.isConnected)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-            child: Row(children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => app.m5.turn(-1, maxDuration: const Duration(milliseconds: 700)).catchError((_) {}),
-                  icon: const Icon(Icons.turn_left),
-                  label: const Text('בדיקה: שמאלה'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => app.m5.turn(1, maxDuration: const Duration(milliseconds: 700)).catchError((_) {}),
-                  icon: const Icon(Icons.turn_right),
-                  label: const Text('בדיקה: ימינה'),
-                ),
-              ),
+            child: Column(children: [
+              Text('בדיקת כיוונים (חצי שנייה):', style: TextStyle(color: RK.muted, fontSize: 13)),
+              const SizedBox(height: 6),
+              Row(children: [
+                for (final (icon, label, f) in [
+                  (Icons.arrow_upward, 'קדימה', () => app.m5.drive(1, maxDuration: const Duration(milliseconds: 600))),
+                  (Icons.arrow_downward, 'אחורה', () => app.m5.drive(-1, maxDuration: const Duration(milliseconds: 600))),
+                  (Icons.turn_left, 'שמאלה', () => app.m5.turn(-1, maxDuration: const Duration(milliseconds: 600))),
+                  (Icons.turn_right, 'ימינה', () => app.m5.turn(1, maxDuration: const Duration(milliseconds: 600))),
+                ])
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 10)),
+                        onPressed: () => f().catchError((_) {}),
+                        child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(icon), Text(label, style: const TextStyle(fontSize: 12))]),
+                      ),
+                    ),
+                  ),
+              ]),
             ]),
           ),
         _PortsTile(onChanged: widget.onChanged),
@@ -98,6 +104,24 @@ class _M5DriveSettingsState extends State<M5DriveSettings> {
         ExpansionTile(
           title: const Text('הגדרות מתקדמות'),
           children: [
+            SwitchListTile(
+              title: const Text('מנועים מנוגדים (מורכבים במראה)'),
+              subtitle: Text('ברובוט M5 הרגיל זה מופעל', style: TextStyle(color: RK.muted, fontSize: 13)),
+              value: cfg.invertRight != cfg.invertLeft,
+              onChanged: (v) {
+                cfg.invertLeft = false;
+                cfg.invertRight = v;
+                _changed();
+              },
+            ),
+            SwitchListTile(
+              title: const Text('גלגל שמאל מחובר ל-M2'),
+              value: cfg.leftPort == 2,
+              onChanged: (v) {
+                cfg.leftPort = v ? 2 : 1;
+                _changed();
+              },
+            ),
             SwitchListTile(
               title: const Text('להפוך כיוון גלגל שמאל'),
               value: cfg.invertLeft,
