@@ -16,7 +16,7 @@ class CameraModeInfo {
 
 const cameraModes = <CameraMode, CameraModeInfo>{
   CameraMode.hand: CameraModeInfo('יד', 'הראו כף יד למצלמה', [('יד פתוחה', 'קדימה'), ('אגרוף', 'עצור'), ('יד בצד', 'פנייה')]),
-  CameraMode.face: CameraModeInfo('פנים', 'הסתכלו למצלמה', [('ראש ישר', 'קדימה'), ('סיבוב או הטיית ראש', 'פנייה'), ('הסתכלות למטה', 'עצור')]),
+  CameraMode.face: CameraModeInfo('פנים', 'הסתכלו למצלמה', [('מבט למעלה', 'קדימה'), ('סיבוב או הטיית ראש', 'פנייה'), ('הסתכלות למטה', 'עצור'), ('ראש ישר', 'לא זז')]),
   CameraMode.expressions: CameraModeInfo('הבעות', 'חייכו למצלמה', [('חיוך', 'קדימה'), ('עיניים עצומות', 'עצור'), ('קריצה', 'פנייה')]),
   CameraMode.pose: CameraModeInfo('גוף', 'עמדו רחוק כך שכל הגוף בתמונה (גם הרגליים)', [('שתי ידיים למעלה', 'קדימה'), ('יד אחת לצד', 'פנייה'), ('ידיים למטה', 'עצור'), ('ידיים פתוחות 180°', 'סיבוב'), ('ידיים שלובות', 'עצור'), ('הרמת רגל ימין/שמאל', 'ימינה/שמאלה')]),
   CameraMode.jump: CameraModeInfo('קפיצה', 'עמדו רחוק וקפצו במקום', [('קפיצה', 'דהירה קצרה'), ('עומדים', 'עצור')]),
@@ -169,7 +169,8 @@ Gesture classifyFace({required double roll, required double pitch, double yaw = 
   if (y.abs() >= 18) return y > 0 ? Gesture.handRight : Gesture.handLeft;
   if (r > 15) return Gesture.handRight;
   if (r < -15) return Gesture.handLeft;
-  return Gesture.openHand;
+  if (pitch > 12) return Gesture.openHand; // מבט למעלה = קדימה
+  return Gesture.none; // ראש ישר = הרובוט לא זז
 }
 
 Gesture classifyExpression({double? smile, double? leftEye, double? rightEye}) {

@@ -67,9 +67,12 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
   BallInfo? _ball;
   Rect? _faceBox;
   Map<String, Pt>? _pose;
+  int? _seenColor; // הצבע שמזוהה עכשיו (להנפשה במצלמה)
   int? _lastLed;
   double _camScale = 0.42; // חלק מרוחב המסך
   late bool _camOpen = !widget.startJoystick;
+  /// הרובוט האמיתי מקבל פקודות בכל מצב — כל עוד הבקר מחובר (גם מהשלט ומהרובוט הווירטואלי).
+  bool get _m5 => widget.useM5 || app.m5.isConnected;
   bool _camStarted = false;
   // ג'ויסטיק
   late bool _joy = widget.startJoystick;
@@ -100,7 +103,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    engine = GestureEngine(mapping: _rules.toMapping(), onCommand: _onCommand);
+    engine = GestureEngine(mapping: _rules.toMapping(), onCommand: _onCommand, stableFrames: 6);
     app.m5.onLinkLost = () => engine.forceStop(DateTime.now());
     if (!widget.startJoystick) _startCamera();
     _loop = Timer.periodic(const Duration(milliseconds: 33), (_) => _tick());
@@ -130,7 +133,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
             } else {
               robot.drive(1, maxDuration: const Duration(milliseconds: 700));
             }
-            if (widget.useM5) _sendJump();
+            if (_m5) _sendJump();
             _gesture = Gesture.openHand;
           } else {
             _gesture = Gesture.none;
@@ -140,6 +143,9 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
         _ball = _mode == CameraMode.ball ? r.ball : null;
         _faceBox = (_mode == CameraMode.face || _mode == CameraMode.expressions) ? r.faceBox : null;
         if (_mode == CameraMode.color && r.shownColor != null) _paintRobot(r.shownColor!);
+        _seenColor = _mode == CameraMode.color
+            ? (r.shownColor ?? (r.extraColor != null ? extraColorArgb[r.extraColor!] : null))
+            : null;
         // הדמות מחקה ידיים (מצב גוף) וראש (מצב פנים)
         human.mimicL = _figure && _mode == CameraMode.pose ? r.armL : null;
         human.mimicR = _figure && _mode == CameraMode.pose ? r.armR : null;
@@ -147,7 +153,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
         final custom = r.card != null ? app.cardActions[r.card!.code] : null;
         final cardProg = r.card != null ? app.cardPrograms[r.card!.code] : null;
         if (r.card != null) {
-          if (widget.useM5 && app.showCardNames) app.m5.showText(r.card!.name, seconds: 0.25).catchError((_) {});
+          if (_m5 && app.showCardNames) app.m5.showText(r.card!.name, seconds: 0.25).catchError((_) {});
           if (cardProg != null && cardProg.isNotEmpty) {
             _runBlocks(cardProg, r.card!.name);
           } else if (custom != null && custom.isNotEmpty) {
@@ -197,7 +203,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     _robotColor = Color(argb);
     final r = (argb >> 16) & 0xFF, g = (argb >> 8) & 0xFF, b = argb & 0xFF;
     final code = r > g && r > b ? 1 : (g > b ? 2 : 3);
-    if (widget.useM5 && code != _lastLed) {
+    if (_m5 && code != _lastLed) {
       _lastLed = code;
       app.m5.setLight(r, g, b).catchError((_) {});
     }
@@ -210,7 +216,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     setState(() {
       _rules = app.rulesFor(app.current);
       _fired = Gesture.none;
-      engine = GestureEngine(mapping: _rules.toMapping(), onCommand: _onCommand);
+      engine = GestureEngine(mapping: _rules.toMapping(), onCommand: _onCommand, stableFrames: 6);
     });
   }
 
@@ -277,7 +283,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
         case RobotCommand.turnRight:
           human.walk(1, max: d);
       }
-      if (widget.useM5) _m5Continuous(cmd, refresh);
+      if (_m5) _m5Continuous(cmd, refresh);
       return;
     }
     switch (cmd) {
@@ -292,7 +298,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
       case RobotCommand.turnRight:
         robot.turn(1, maxDuration: d);
     }
-    if (widget.useM5) _m5Continuous(cmd, refresh);
+    if (_m5) _m5Continuous(cmd, refresh);
   }
 
   DateTime _lastM5Send = DateTime.fromMillisecondsSinceEpoch(0);
@@ -343,7 +349,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     Future.delayed(const Duration(milliseconds: 1400), () {
       if (mounted) setState(() => _toast = null);
     });
-    if (card.beep && widget.useM5) app.m5.playSound(1047).catchError((_) {});
+    if (card.beep && _m5) app.m5.playSound(1047).catchError((_) {});
     for (final step in card.steps) {
       if (token != _programToken || !mounted) break;
       final d = Duration(milliseconds: step.ms);
@@ -360,7 +366,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
           case RobotCommand.stop:
             human.stand();
         }
-        if (widget.useM5) _sendStep(step, d);
+        if (_m5) _sendStep(step, d);
         await Future<void>.delayed(d);
         continue;
       }
@@ -376,12 +382,12 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
         case RobotCommand.stop:
           robot.stop();
       }
-      if (widget.useM5) _sendStep(step, d);
+      if (_m5) _sendStep(step, d);
       await Future<void>.delayed(d);
     }
     robot.stop();
     human.stand();
-    if (widget.useM5 && token == _programToken) _sendToM5(RobotCommand.stop);
+    if (_m5 && token == _programToken) _sendToM5(RobotCommand.stop);
     if (mounted) setState(() => _programRunning = false);
   }
 
@@ -411,10 +417,10 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
         break;
       }
       final info = actionInfo[a]!;
-      if (a == RobotAction.beep && widget.useM5) app.m5.playSound(1047).catchError((_) {});
+      if (a == RobotAction.beep && _m5) app.m5.playSound(1047).catchError((_) {});
       if (_figure) {
         human.play(a);
-        if (widget.useM5) {
+        if (_m5) {
           for (final st in info.carSteps) {
             _sendStep(st, Duration(milliseconds: st.ms));
           }
@@ -436,7 +442,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
             case RobotCommand.stop:
               robot.stop();
           }
-          if (widget.useM5) _sendStep(st, d);
+          if (_m5) _sendStep(st, d);
           await Future<void>.delayed(d);
         }
       }
@@ -448,7 +454,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     }
     robot.stop();
     human.stand();
-    if (widget.useM5 && token == _programToken) _sendToM5(RobotCommand.stop);
+    if (_m5 && token == _programToken) _sendToM5(RobotCommand.stop);
     if (mounted) setState(() => _programRunning = false);
   }
 
@@ -491,7 +497,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     _faceBox = null;
     _pose = null;
     if (m != CameraMode.color) _robotColor = RK.blue;
-    if (widget.useM5) _sendToM5(RobotCommand.stop);
+    if (_m5) _sendToM5(RobotCommand.stop);
     setState(() {
       _mode = m;
       _hand = null;
@@ -515,7 +521,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
       if (mounted && _toast == '🧩 $label') setState(() => _toast = null);
     });
     final target = app.soundTarget; // 0 שניהם, 1 טלפון, 2 רובוט
-    if (widget.useM5 && app.m5.isConnected) {
+    if (_m5 && app.m5.isConnected) {
       final robotBlocks = target == 1 ? withoutSound(blocks) : blocks;
       app.m5.runProgram(BlockPython(app.m5.config).compile(robotBlocks)).catchError((Object e) {
         if (mounted) setState(() => _m5Note = 'הרובוט החזיר שגיאה: $e');
@@ -558,7 +564,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     }
     if (++_exprCount < 4 || g == _exprShown) return;
     _exprShown = g;
-    if (widget.useM5 && app.m5.isConnected) {
+    if (_m5 && app.m5.isConnected) {
       app.m5.runProgram('import rcu\n${_exprPics[g]!.$3.python(3)}\n').catchError((_) {});
     }
   }
@@ -612,7 +618,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     } else {
       robot.drive(c == RobotCommand.forward ? 0.8 : -0.8, maxDuration: d);
     }
-    if (widget.useM5 && DateTime.now().difference(_nonStopSent) > const Duration(milliseconds: 1500)) {
+    if (_m5 && DateTime.now().difference(_nonStopSent) > const Duration(milliseconds: 1500)) {
       _nonStopSent = DateTime.now();
       _sendToM5(c);
     }
@@ -653,7 +659,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     engine.forceStop(DateTime.now());
     robot.stop();
     human.stand();
-    if (widget.useM5) _sendToM5(RobotCommand.stop);
+    if (_m5) _sendToM5(RobotCommand.stop);
     if (msg != null) _toast2(msg);
   }
 
@@ -690,7 +696,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     _programToken++;
     _programRunning = false;
     _blockRunner?.cancel();
-    if (!widget.useM5) return;
+    if (!_m5) return;
     // הנעה דיפרנציאלית: קדימה + פנייה
     final l = (v.dy + v.dx).clamp(-1.0, 1.0), rr = (v.dy - v.dx).clamp(-1.0, 1.0);
     final q = ((l * 10).round(), (rr * 10).round());
@@ -716,7 +722,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     _joyV = Offset.zero;
     robot.stop();
     human.stand();
-    if (widget.useM5) {
+    if (_m5) {
       _joyLast = null;
       _sendToM5(RobotCommand.stop);
     }
@@ -738,7 +744,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     } else {
       robot.turn(v.dx, maxDuration: d);
     }
-    if (widget.useM5 && DateTime.now().difference(_joySent) > const Duration(milliseconds: 1100)) _joyMove(v);
+    if (_m5 && DateTime.now().difference(_joySent) > const Duration(milliseconds: 1100)) _joyMove(v);
   }
 
   // ================= פקודות קוליות =================
@@ -783,7 +789,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     _lastVoice = key;
     Future.delayed(const Duration(seconds: 2), () => _lastVoice = null);
     _toast2('🎤 ${c.label}');
-    if (s.speakBack && widget.useM5 && c.kind != VoiceKind.text) {
+    if (s.speakBack && _m5 && c.kind != VoiceKind.text) {
       app.m5.showText(c.kind == VoiceKind.action ? actionInfo[c.action]!.name : (c.kind == VoiceKind.stop ? 'עצור' : '♪'), seconds: 0.25).catchError((_) {});
     }
     switch (c.kind) {
@@ -793,18 +799,21 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
       case VoiceKind.action:
         if (_emergency) return;
         _runActions(List.filled(c.times, c.action!), 'קול');
+      case VoiceKind.sequence:
+        if (_emergency) return;
+        _runActions(c.actions, c.text);
       case VoiceKind.led:
         final col = M5Repl.ledPalette.where((x) => x.code == c.led).firstOrNull;
         setState(() => _robotColor = c.led == 0 ? const Color(0xFF3A3F4B) : Color(col?.argb ?? 0xFFFFFFFF));
-        if (widget.useM5) app.m5.setLedCode(c.led).catchError((_) {});
+        if (_m5) app.m5.setLedCode(c.led).catchError((_) {});
       case VoiceKind.melody:
         final m = Melody.presets.first;
         final t = app.soundTarget;
         if (t != 2) TonePlayer.play(m).catchError((_) {});
-        if (widget.useM5 && t != 1) app.m5.playMelody(m.pythonLines()).catchError((_) {});
+        if (_m5 && t != 1) app.m5.playMelody(m.pythonLines()).catchError((_) {});
       case VoiceKind.text:
         _toast2('🔤 ${c.text}');
-        if (widget.useM5) app.m5.showText(c.text, seconds: 0.4).catchError((_) {});
+        if (_m5) app.m5.showText(c.text, seconds: 0.4).catchError((_) {});
     }
   }
 
@@ -819,7 +828,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     engine.forceStop(DateTime.now());
     robot.stop();
     human.stand();
-    if (widget.useM5) _sendToM5(RobotCommand.stop);
+    if (_m5) _sendToM5(RobotCommand.stop);
   }
 
   void _simulate(Gesture g) {
@@ -843,7 +852,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
   void dispose() {
     _voice.stop();
     _blockRunner?.cancel();
-    if (widget.useM5 && _joyLast != null) app.m5.stop().catchError((_) {});
+    if (_m5 && _joyLast != null) app.m5.stop().catchError((_) {});
     engine.forceStop(DateTime.now(), pause: true);
     WidgetsBinding.instance.removeObserver(this);
     _loop?.cancel();
@@ -929,7 +938,15 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
                           textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: Colors.white)),
                     ),
                   ),
-                CustomPaint(painter: _HandPainter(_hand, mirrored: tracker.frontCamera, face: _faceBox, pose: _pose)),
+                CustomPaint(
+                    painter: _HandPainter(_hand,
+                        mirrored: tracker.frontCamera,
+                        face: _faceBox,
+                        pose: _pose,
+                        ball: _mode == CameraMode.ball ? _ball : null,
+                        color: _mode == CameraMode.color ? _seenColor : null,
+                        colorName: _detail,
+                        phase: DateTime.now().millisecondsSinceEpoch / 1000)),
                 // ידית שינוי גודל: גוררים את הפינה
                 Positioned(
                   right: 0,
@@ -1087,7 +1104,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
                 label: const Text('אילו כרטיסים הרובוט מכיר? · הדפסה'),
               ),
             ),
-          if (widget.useM5)
+          if (_m5)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
               child: Row(children: [
@@ -1269,7 +1286,64 @@ class _HandPainter extends CustomPainter {
   final bool mirrored;
   final Rect? face;
   final Map<String, Pt>? pose;
-  _HandPainter(this.hand, {required this.mirrored, this.face, this.pose});
+  final BallInfo? ball;
+  final int? color;
+  final String colorName;
+  final double phase; // שניות — להנפשה
+  _HandPainter(this.hand, {required this.mirrored, this.face, this.pose, this.ball, this.color, this.colorName = '', this.phase = 0});
+
+  /// הנפשה: טבעות מתרחבות בצבע שזוהה / סביב הכדור, ונצנוצים.
+  void _paintColorFx(Canvas canvas, Size size) {
+    final col = color;
+    if (col == null) return;
+    final c = Color(col);
+    final center = size.center(Offset.zero);
+    final base = size.shortestSide * 0.18;
+    for (var i = 0; i < 3; i++) {
+      final t = ((phase * 0.9) + i / 3) % 1.0;
+      canvas.drawCircle(center, base + t * size.shortestSide * 0.32,
+          Paint()..color = c.withValues(alpha: (1 - t) * 0.85)..style = PaintingStyle.stroke..strokeWidth = 6 * (1 - t) + 2);
+    }
+    canvas.drawCircle(center, base * 0.55, Paint()..color = c);
+    canvas.drawCircle(center, base * 0.55, Paint()..color = Colors.white..style = PaintingStyle.stroke..strokeWidth = 4);
+    for (var k = 0; k < 8; k++) {
+      final a = k * math.pi / 4 + phase * 1.5;
+      final rr = base * (1.25 + 0.15 * math.sin(phase * 6 + k));
+      canvas.drawCircle(center + Offset(math.cos(a), math.sin(a)) * rr, 4, Paint()..color = Colors.white.withValues(alpha: 0.9));
+    }
+    if (colorName.isNotEmpty) {
+      final tp = TextPainter(
+          text: TextSpan(text: colorName, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900, shadows: [Shadow(blurRadius: 6)])),
+          textDirection: TextDirection.rtl)
+        ..layout();
+      tp.paint(canvas, Offset(center.dx - tp.width / 2, size.height - tp.height - 12));
+    }
+  }
+
+  void _paintBallFx(Canvas canvas, Size size) {
+    final b = ball;
+    if (b == null) return;
+    final x = (mirrored ? 1 - b.cx : b.cx) * size.width;
+    final p = Offset(x, size.height * 0.5);
+    final r = (math.sqrt(b.area.clamp(0.0005, 0.5)) * size.shortestSide * 0.7).clamp(16.0, size.shortestSide * 0.45).toDouble();
+    final c = Color(b.argb);
+    final pulse = 1 + 0.12 * math.sin(phase * 8);
+    canvas.drawCircle(p, r * pulse, Paint()..color = c..style = PaintingStyle.stroke..strokeWidth = 5);
+    canvas.drawCircle(p, r * pulse + 8, Paint()..color = Colors.white.withValues(alpha: 0.8)..style = PaintingStyle.stroke..strokeWidth = 2);
+    // כוונת מסתובבת
+    for (var k = 0; k < 4; k++) {
+      final a = k * math.pi / 2 + phase * 2;
+      final o = p + Offset(math.cos(a), math.sin(a)) * (r * pulse + 18);
+      canvas.drawLine(o, p + Offset(math.cos(a), math.sin(a)) * (r * pulse + 30), Paint()..color = c..strokeWidth = 5..strokeCap = StrokeCap.round);
+    }
+    final t = (phase * 1.2) % 1.0;
+    canvas.drawCircle(p, r + t * r * 1.4, Paint()..color = c.withValues(alpha: (1 - t) * 0.7)..style = PaintingStyle.stroke..strokeWidth = 3);
+    final tp = TextPainter(
+        text: const TextSpan(text: '⚽ כדור!', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900, shadows: [Shadow(blurRadius: 6)])),
+        textDirection: TextDirection.rtl)
+      ..layout();
+    tp.paint(canvas, Offset((p.dx - tp.width / 2).clamp(4.0, size.width - tp.width - 4).toDouble(), (p.dy - r - 52).clamp(4.0, size.height).toDouble()));
+  }
   static const _poseBones = [
     ['ls', 'rs'], ['ls', 'le'], ['le', 'lw'], ['rs', 're'], ['re', 'rw'], ['ls', 'lh'], ['rs', 'rh'], ['lh', 'rh'],
     ['lh', 'lk'], ['lk', 'la'], ['rh', 'rk'], ['rk', 'ra'],
@@ -1281,6 +1355,8 @@ class _HandPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    _paintColorFx(canvas, size);
+    _paintBallFx(canvas, size);
     final fb = face;
     if (fb != null) {
       final r = Rect.fromLTRB(fb.left * size.width, fb.top * size.height, fb.right * size.width, fb.bottom * size.height);

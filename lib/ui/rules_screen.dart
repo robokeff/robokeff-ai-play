@@ -9,6 +9,7 @@ import '../vision/cards.dart';
 import 'advanced_steps.dart';
 import 'cards_screen.dart';
 import 'theme.dart';
+import 'voice_screen.dart';
 
 /// "הכללים שלי": הילד קובע מה הרובוט עושה כשהוא מראה כל סימן.
 /// רמה 1 — פעולה אחת לכל סימן. רמה 2 — רצף של עד 6 פעולות.
@@ -33,13 +34,20 @@ class _RulesScreenState extends State<RulesScreen> {
       context: context,
       backgroundColor: RK.navy,
       showDragHandle: true,
+      isScrollControlled: true,
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.62),
       builder: (c) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: [
-            for (final a in RobotAction.values) _ActionTile(a, onTap: () => Navigator.pop(c, a)),
-          ]),
-        ),
+        child: LayoutBuilder(builder: (c2, box) {
+          // מתאים את גודל הכפתורים לרוחב המכשיר: 4 בטלפון, 6 בטאבלט
+          final cols = box.maxWidth > 600 ? 6 : (box.maxWidth > 380 ? 4 : 3);
+          final w = (box.maxWidth - 24 - (cols - 1) * 6) / cols;
+          return SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            child: Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final a in RobotAction.values) _ActionTile(a, width: w, onTap: () => Navigator.pop(c, a)),
+            ]),
+          );
+        }),
       ),
     );
     if (a == null) return;
@@ -236,6 +244,26 @@ class _RulesScreenState extends State<RulesScreen> {
                 ),
               ),
           ],
+          // ---------- פקודות קוליות ----------
+          const SizedBox(height: 18),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('🎤 פקודות קוליות', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 6),
+                Text('איך מפעילים: במסך המשחק לוחצים על 🎤 למעלה ואומרים "קדימה", "עצור", "אדום" או "כתוב שלום". '
+                    'לחיצה ארוכה על 🎤 פותחת הסבר והגדרות. אפשר גם להמציא משפט משלכם עם רצף פעולות.',
+                    style: TextStyle(color: RK.muted, height: 1.4)),
+                const SizedBox(height: 8),
+                FilledButton.tonalIcon(
+                  onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const VoiceScreen())).then((_) => setState(() {})),
+                  icon: const Icon(Icons.mic),
+                  label: Text(app.voice.custom.isEmpty ? 'הוספת פקודות קוליות ובדיקה' : '${app.voice.custom.length} פקודות משלכם · עריכה ובדיקה'),
+                ),
+              ]),
+            ),
+          ),
           // ---------- בטלפון וברובוט ----------
           const SizedBox(height: 18),
           const Text('בטלפון וברובוט', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
@@ -316,11 +344,12 @@ class _RulesScreenState extends State<RulesScreen> {
 class _ActionTile extends StatelessWidget {
   final RobotAction a;
   final VoidCallback onTap;
-  const _ActionTile(this.a, {required this.onTap});
+  final double width;
+  const _ActionTile(this.a, {required this.onTap, this.width = 80});
   @override
   Widget build(BuildContext context) => SizedBox(
-        width: 96,
-        height: 84,
+        width: width,
+        height: 62,
         child: Material(
           color: RK.navy2,
           borderRadius: BorderRadius.circular(18),
@@ -328,9 +357,12 @@ class _ActionTile extends StatelessWidget {
             borderRadius: BorderRadius.circular(18),
             onTap: onTap,
             child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Text(actionInfo[a]!.emoji, style: const TextStyle(fontSize: 26)),
-              const SizedBox(height: 4),
-              Text(actionInfo[a]!.name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+              Text(actionInfo[a]!.emoji, style: const TextStyle(fontSize: 20)),
+              const SizedBox(height: 2),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 3),
+                child: FittedBox(fit: BoxFit.scaleDown, child: Text(actionInfo[a]!.name, maxLines: 1, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600))),
+              ),
             ]),
           ),
         ),

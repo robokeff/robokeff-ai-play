@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../blocks/blocks.dart';
+import '../blocks/python.dart';
 import '../game_engine/actions.dart';
+import '../media/melody.dart';
 import '../main.dart';
 import '../voice/voice_commands.dart';
 import '../voice/voice_listener.dart';
@@ -19,6 +22,91 @@ class _VoiceScreenState extends State<VoiceScreen> {
   String _heard = '';
   String _result = '';
   String _status = '';
+  bool _onRobot = app.m5.isConnected; // לבדוק את הפקודות על רובוט M5
+  String? _lastRun;
+
+  /// מבצע את הפקודה ברובוט M5 (כתוכנית קצרה שרצה בבקר).
+  Future<void> _runOnM5(VoiceCommand c) async {
+    if (!app.m5.isConnected) return;
+    final key = '${c.label}|${c.heard}';
+    if (key == _lastRun) return;
+    _lastRun = key;
+    Future.delayed(const Duration(seconds: 2), () => _lastRun = null);
+    try {
+      if (c.kind == VoiceKind.stop) {
+        await app.m5.stop();
+        return;
+      }
+      final blocks = switch (c.kind) {
+        VoiceKind.action => nonStopActions.containsKey(c.action)
+            ? [Block(BlockType.action, action: c.action!), Block(BlockType.wait, seconds: 10)]
+            : [for (var i = 0; i < c.times; i++) Block(BlockType.action, action: c.action!)],
+        VoiceKind.sequence => [for (final a in c.actions) Block(BlockType.action, action: a)],
+        VoiceKind.led => [Block(BlockType.led, led: c.led)],
+        VoiceKind.melody => [Block(BlockType.melody, melody: Melody.presets.first)],
+        VoiceKind.text => [Block(BlockType.text, text: c.text)],
+        VoiceKind.stop => <Block>[],
+      };
+      await app.m5.runProgram(BlockPython(app.m5.config).compile(blocks));
+    } catch (e) {
+      if (mounted) setState(() => _status = 'הרובוט החזיר שגיאה: $e');
+    }
+  }
+
+  Future<void> _editCustom([CustomVoiceCommand? cur]) async {
+    final ctl = TextEditingController(text: cur?.phrase ?? '');
+    var list = [...?cur?.actions];
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+          child: SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                const Text('פקודה קולית משלכם', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 8),
+                TextField(controller: ctl, maxLength: 30, decoration: const InputDecoration(labelText: 'מה אומרים?', hintText: 'למשל: מסיבה, תעשה ריבוע, בוקר טוב')),
+                const Text('ומה הרובוט עושה (לפי הסדר, עד 8):', style: TextStyle(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 6),
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  for (final (i, a) in list.indexed)
+                    InputChip(label: Text('${i + 1}. ${actionInfo[a]!.emoji} ${actionInfo[a]!.name}'), onDeleted: () => setSheet(() => list.removeAt(i))),
+                ]),
+                const Divider(height: 20),
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  for (final a in RobotAction.values)
+                    ActionChip(label: Text('${actionInfo[a]!.emoji} ${actionInfo[a]!.name}'), onPressed: list.length >= 8 ? null : () => setSheet(() => list.add(a))),
+                ]),
+                const SizedBox(height: 14),
+                Row(children: [
+                  Expanded(child: FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('שמירה'))),
+                  if (cur != null) ...[
+                    const SizedBox(width: 8),
+                    OutlinedButton(
+                      onPressed: () {
+                        list = [];
+                        Navigator.pop(ctx, true);
+                      },
+                      child: const Text('מחיקה'),
+                    ),
+                  ],
+                ]),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (ok != true) return;
+    if (cur != null) s.custom.remove(cur);
+    final phrase = ctl.text.trim();
+    if (phrase.isNotEmpty && list.isNotEmpty) s.custom.add(CustomVoiceCommand(phrase, list));
+    await _save();
+  }
 
   Future<void> _save() async {
     await app.setVoice(s);
@@ -45,6 +133,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
       }
       ..onHeard = (t, fin) {
         final c = VoiceParser.parse(t, s);
+        if (c != null && _onRobot && (fin || c.kind == VoiceKind.stop)) _runOnM5(c);
         if (mounted) {
           setState(() {
             _heard = t;
@@ -104,6 +193,14 @@ class _VoiceScreenState extends State<VoiceScreen> {
                   icon: Icon(_listener.active ? Icons.mic_off : Icons.mic),
                   label: Text(_listener.active ? 'הפסקת הבדיקה' : 'בדיקה: דברו ואראה מה הבנתי'),
                 ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('לבצע גם ברובוט M5'),
+                  subtitle: Text(app.m5.isConnected ? 'הרובוט מחובר — כל פקודה שתובן תתבצע בו' : 'הרובוט לא מחובר. מתחברים במסך "רובוט M5 אמיתי"',
+                      style: TextStyle(fontSize: 13, color: RK.muted)),
+                  value: _onRobot && app.m5.isConnected,
+                  onChanged: app.m5.isConnected ? (v) => setState(() => _onRobot = v) : null,
+                ),
                 if (_status.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_status, textAlign: TextAlign.center)),
                 if (_heard.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text('שמעתי: "$_heard"', textAlign: TextAlign.center)),
                 if (_result.isNotEmpty)
@@ -140,6 +237,29 @@ class _VoiceScreenState extends State<VoiceScreen> {
           const SizedBox(height: 8),
           Text('טיפים: מדברים ברור וקרוב לטלפון. בכיתה רועשת כדאי להפעיל "מילת הפעלה". אם הזיהוי לא עובד — בהגדרות הטלפון בודקים ש"זיהוי דיבור של Google" מותקן ושהעברית הורדה (עובד גם בלי אינטרנט).',
               style: TextStyle(fontSize: 14, color: RK.muted, height: 1.4)),
+          const SizedBox(height: 18),
+          // ---------- פקודות משלכם ----------
+          Row(children: [
+            const Expanded(child: Text('פקודות משלכם (רצף פעולות)', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
+            IconButton.filledTonal(tooltip: 'הוספת פקודה', onPressed: () => _editCustom(), icon: const Icon(Icons.add)),
+          ]),
+          Text('ממציאים משפט, והרובוט מבצע רצף פעולות. למשל "מסיבה" ← ריקוד, סיבוב, צפצוף.', style: TextStyle(color: RK.muted)),
+          const SizedBox(height: 6),
+          if (s.custom.isEmpty)
+            OutlinedButton.icon(onPressed: () => _editCustom(), icon: const Icon(Icons.add), label: const Text('הוספת פקודה ראשונה'))
+          else
+            Card(
+              child: Column(children: [
+                for (final c in s.custom)
+                  ListTile(
+                    leading: const Icon(Icons.record_voice_over),
+                    title: Text('"${c.phrase}"', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    subtitle: Text(c.actions.map((a) => '${actionInfo[a]!.emoji} ${actionInfo[a]!.name}').join(' ← ')),
+                    trailing: const Icon(Icons.edit, size: 20),
+                    onTap: () => _editCustom(c),
+                  ),
+              ]),
+            ),
           const SizedBox(height: 18),
           // ---------- מתקדם ----------
           const Text('הגדרות מתקדמות', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),

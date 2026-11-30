@@ -34,6 +34,14 @@ ThemeData buildTheme() {
     scaffoldBackgroundColor: RK.night,
     appBarTheme: AppBarTheme(backgroundColor: RK.night, foregroundColor: RK.text, centerTitle: true),
     cardTheme: CardThemeData(color: RK.navy, elevation: RK.light ? 1 : 0),
+    // שבבים קטנים ורספונסיביים (בכללים יש הרבה פעולות)
+    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    chipTheme: ChipThemeData(
+      labelStyle: TextStyle(fontSize: 13, color: RK.text),
+      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 0),
+      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+      visualDensity: VisualDensity.compact,
+    ),
     textTheme: base.textTheme.apply(bodyColor: RK.text, displayColor: RK.text),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(

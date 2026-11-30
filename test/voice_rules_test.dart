@@ -76,4 +76,14 @@ void main() {
     final quiet = withoutSound(back.programFor(Gesture.openHand)!);
     expect(quiet.first.body.length, 1); // הצפצוף הוסר
   });
+
+  test('פקודה קולית משלכם עם רצף פעולות', () {
+    final x = VoiceSettings(custom: [CustomVoiceCommand('מסיבה', [RobotAction.dance, RobotAction.spin, RobotAction.beep])]);
+    final c = VoiceParser.parse('בוא נעשה מסיבה', x)!;
+    expect(c.kind, VoiceKind.sequence);
+    expect(c.actions.length, 3);
+    final back = VoiceSettings.decode(x.encode());
+    expect(back.custom.single.phrase, 'מסיבה');
+    expect(VoiceParser.parse('עצור מסיבה', x)!.kind, VoiceKind.stop); // עצירה תמיד קודמת
+  });
 }

@@ -181,6 +181,7 @@ class M5BleController extends RobotController {
     await ch.setNotifyValue(true); // האתר מדליק התראות לפני הזיהוי
     await Future<void>.delayed(const Duration(milliseconds: 150));
     await _setup();
+    motionEnabled = true; // מתחברים = הרובוט האמיתי זז (אפשר לכבות במסך החיבור)
     _set(LinkState.connected, 'מחובר ✓ · ${identity!.id}');
   }
 
@@ -293,9 +294,11 @@ class M5BleController extends RobotController {
 
   /// מריץ תוכנית. אם משהו רץ — קוטעים אותו קודם (Ctrl-C), ה-finally בבקר עוצר את המנועים.
   /// [waitForResult]: לחכות לסיום (לחיישנים); אחרת מספיק "OK".
-  Future<ReplResult?> _exec(String code, {bool waitForResult = false, Duration timeout = const Duration(seconds: 6)}) {
+  Future<ReplResult?> _exec(String code, {bool waitForResult = false, Duration timeout = const Duration(seconds: 6), int? gen}) {
     final job = _lock.then((_) async {
       if (_char == null) throw Exception('אין חיבור');
+      // פקודת תנועה שחיכתה בתור ובינתיים נשלחה עצירה — לא שולחים אותה (הרובוט לא יזוז לבד)
+      if (gen != null && gen != _stopGeneration) return null;
       if (_programRunning || !_replReady) {
         await _runSteps(_replReady || _programRunning ? M5Repl.interruptSteps : M5Repl.enterSteps);
       }
@@ -354,7 +357,7 @@ class M5BleController extends RobotController {
     final (m1, m2) = config.toPorts(speed, speed);
     _log('drive M1=$m1 M2=$m2');
     if (gen != _stopGeneration) return;
-    await _exec(M5Repl.timedMotors(m1, m2, _bounded(maxDuration).inMilliseconds / 1000));
+    await _exec(M5Repl.timedMotors(m1, m2, _bounded(maxDuration).inMilliseconds / 1000), gen: gen);
   }
 
   /// פנייה במקום: ימינה = שמאל קדימה, ימין אחורה (כמו "Turn Center Right M1 30 M2 -30").
@@ -366,7 +369,7 @@ class M5BleController extends RobotController {
     final (m1, m2) = config.toPorts(d, -d);
     _log('turn M1=$m1 M2=$m2');
     if (gen != _stopGeneration) return;
-    await _exec(M5Repl.timedMotors(m1, m2, _bounded(maxDuration).inMilliseconds / 1000));
+    await _exec(M5Repl.timedMotors(m1, m2, _bounded(maxDuration).inMilliseconds / 1000), gen: gen);
   }
 
   /// ג'ויסטיק: גלגל שמאל/ימין (-1..1) ביחס ישיר, מוגבל בזמן.
@@ -376,7 +379,7 @@ class M5BleController extends RobotController {
     final (m1, m2) = config.toPortsRaw(left, right);
     _log('joy M1=$m1 M2=$m2');
     if (gen != _stopGeneration) return;
-    await _exec(M5Repl.timedMotors(m1, m2, _bounded(maxDuration).inMilliseconds / 1000));
+    await _exec(M5Repl.timedMotors(m1, m2, _bounded(maxDuration).inMilliseconds / 1000), gen: gen);
   }
 
   /// מנגינה ברמקול של הבקר.

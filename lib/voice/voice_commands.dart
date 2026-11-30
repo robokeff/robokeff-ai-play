@@ -3,7 +3,7 @@ import 'dart:convert';
 import '../game_engine/actions.dart';
 
 /// מה זוהה מתוך משפט שנאמר.
-enum VoiceKind { stop, action, led, melody, text }
+enum VoiceKind { stop, action, led, melody, text, sequence }
 
 class VoiceCommand {
   final VoiceKind kind;
@@ -12,7 +12,8 @@ class VoiceCommand {
   final int led;
   final String text;
   final String heard;
-  const VoiceCommand(this.kind, {this.action, this.times = 1, this.led = 0, this.text = '', this.heard = ''});
+  final List<RobotAction> actions; // פקודה משלכם: רצף פעולות
+  const VoiceCommand(this.kind, {this.action, this.times = 1, this.led = 0, this.text = '', this.heard = '', this.actions = const []});
 
   String get label => switch (kind) {
         VoiceKind.stop => '■ עצור',
@@ -20,6 +21,7 @@ class VoiceCommand {
         VoiceKind.led => '💡 נורה: ${VoiceParser.ledWords.entries.firstWhere((e) => e.value == led, orElse: () => const MapEntry('?', 0)).key}',
         VoiceKind.melody => '🎵 מנגינה',
         VoiceKind.text => '🔤 "$text"',
+        VoiceKind.sequence => '🧩 ${text.isEmpty ? '' : '"$text": '}${actions.map((a) => actionInfo[a]!.emoji).join(' ')}',
       };
 }
 
@@ -32,11 +34,13 @@ class VoiceSettings {
   bool numbers; // "קדימה 3 פעמים"
   bool speakBack; // להציג על מסך הבקר מה שמעתי
   Map<String, List<String>> extra; // מילים משלכם לכל פקודה (שם הפעולה → מילים)
+  List<CustomVoiceCommand> custom; // משפט משלכם → רצף פעולות
 
-  VoiceSettings({this.lang = 'he', this.wakeWord = false, this.wake = 'רובוט', this.continuous = true, this.numbers = true, this.speakBack = false, Map<String, List<String>>? extra})
-      : extra = extra ?? {};
+  VoiceSettings({List<CustomVoiceCommand>? custom, this.lang = 'he', this.wakeWord = false, this.wake = 'רובוט', this.continuous = true, this.numbers = true, this.speakBack = false, Map<String, List<String>>? extra})
+      : extra = extra ?? {},
+        custom = custom ?? [];
 
-  Map<String, dynamic> toJson() => {'lang': lang, 'wakeWord': wakeWord, 'wake': wake, 'continuous': continuous, 'numbers': numbers, 'speakBack': speakBack, 'extra': extra};
+  Map<String, dynamic> toJson() => {'lang': lang, 'wakeWord': wakeWord, 'wake': wake, 'continuous': continuous, 'numbers': numbers, 'speakBack': speakBack, 'extra': extra, 'custom': custom.map((c) => c.toJson()).toList()};
   static VoiceSettings fromJson(Map<String, dynamic> j) => VoiceSettings(
         lang: j['lang'] == 'en' ? 'en' : 'he',
         wakeWord: j['wakeWord'] as bool? ?? false,
@@ -44,6 +48,10 @@ class VoiceSettings {
         continuous: j['continuous'] as bool? ?? true,
         numbers: j['numbers'] as bool? ?? true,
         speakBack: j['speakBack'] as bool? ?? false,
+        custom: [
+          for (final c in (j['custom'] as List?) ?? [])
+            if (CustomVoiceCommand.fromJson(c as Map<String, dynamic>) case final x?) x,
+        ],
         extra: {
           for (final e in ((j['extra'] as Map<String, dynamic>?) ?? {}).entries)
             e.key: (e.value as List).map((x) => '$x'.trim()).where((x) => x.isNotEmpty).toList(),
@@ -57,6 +65,20 @@ class VoiceSettings {
     } catch (_) {
       return VoiceSettings();
     }
+  }
+}
+
+/// פקודה קולית משלכם: כשאומרים [phrase] — הרובוט מבצע את [actions] לפי הסדר.
+class CustomVoiceCommand {
+  String phrase;
+  List<RobotAction> actions;
+  CustomVoiceCommand(this.phrase, this.actions);
+  Map<String, dynamic> toJson() => {'p': phrase, 'a': actions.map((a) => a.name).toList()};
+  static CustomVoiceCommand? fromJson(Map<String, dynamic> j) {
+    final p = (j['p'] as String? ?? '').trim();
+    final a = ((j['a'] as List?) ?? []).map((n) => RobotAction.values.where((x) => x.name == n).firstOrNull).whereType<RobotAction>().toList();
+    if (p.isEmpty || a.isEmpty) return null;
+    return CustomVoiceCommand(p, a.take(8).toList());
   }
 }
 
@@ -138,6 +160,11 @@ class VoiceParser {
       if (w.isNotEmpty && i < 0) return null;
       if (w.isNotEmpty) n = n.substring(i + w.length).trim();
       if (n.isEmpty) return null;
+    }
+    // פקודות משלכם קודמות לכל השאר
+    for (final c in s.custom) {
+      final p = normalize(c.phrase);
+      if (p.isNotEmpty && n.contains(p)) return VoiceCommand(VoiceKind.sequence, actions: c.actions, text: c.phrase, heard: heard);
     }
     // "כתוב שלום" → טקסט על מסך הבקר
     final ws = _words(n);
