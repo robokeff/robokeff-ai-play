@@ -19,7 +19,10 @@ class VisionResult {
   final String detail; // טקסט קצר לילד
   final bool jumped;
   final RobotCard? card; // כרטיס תוכנית שזוהה עכשיו (פעם אחת)
-  const VisionResult(this.gesture, {this.hand, this.detail = '', this.jumped = false, this.card});
+  final double? armL, armR; // זוויות ידיים של הילד (0 = למטה, π = למעלה)
+  final double? headTilt; // הטיית ראש ברדיאנים
+  const VisionResult(this.gesture,
+      {this.hand, this.detail = '', this.jumped = false, this.card, this.armL, this.armR, this.headTilt});
 }
 
 /// מצלמה אחת לכל המצבים. הכול על המכשיר — אין שמירה ואין שליחה של תמונות.
@@ -96,7 +99,7 @@ class VisionHub {
             final g = mode == CameraMode.face
                 ? classifyFace(roll: f.headEulerAngleZ ?? 0, pitch: f.headEulerAngleX ?? 0, mirrored: frontCamera)
                 : classifyExpression(smile: f.smilingProbability, leftEye: f.leftEyeOpenProbability, rightEye: f.rightEyeOpenProbability);
-            _out.add(VisionResult(g, detail: 'רואים פנים'));
+            _out.add(VisionResult(g, detail: 'רואים פנים', headTilt: headTiltFromRoll(f.headEulerAngleZ ?? 0, mirrored: frontCamera)));
           }
         case CameraMode.pose:
         case CameraMode.jump:
@@ -110,9 +113,12 @@ class VisionHub {
             Pt? pt(PoseLandmarkType t) => p[t] == null ? null : Pt(p[t]!.x, p[t]!.y);
             final ls = pt(PoseLandmarkType.leftShoulder), rs = pt(PoseLandmarkType.rightShoulder);
             if (mode == CameraMode.pose) {
+              final lw = pt(PoseLandmarkType.leftWrist), rw = pt(PoseLandmarkType.rightWrist);
               _out.add(VisionResult(
-                classifyPose(lWrist: pt(PoseLandmarkType.leftWrist), rWrist: pt(PoseLandmarkType.rightWrist), lShoulder: ls, rShoulder: rs, mirrored: frontCamera),
+                classifyPose(lWrist: lw, rWrist: rw, lShoulder: ls, rShoulder: rs, mirrored: frontCamera),
                 detail: 'רואים גוף',
+                armL: armAngle(ls, lw),
+                armR: armAngle(rs, rw),
               ));
             } else {
               final lh = pt(PoseLandmarkType.leftHip), rh = pt(PoseLandmarkType.rightHip);

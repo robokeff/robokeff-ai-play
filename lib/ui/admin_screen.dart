@@ -164,7 +164,7 @@ class _AdminScreenState extends State<AdminScreen> {
             _section('ממתינים לאישור (${pending.length})'),
             for (final p in pending)
               Card(
-                color: const Color(0xFF3A2A10),
+                color: RK.warnBg,
                 child: ListTile(
                   leading: RobotAvatar(color: Color(p.color), size: 44),
                   title: Text(p.name),
@@ -186,7 +186,7 @@ class _AdminScreenState extends State<AdminScreen> {
           ],
 
           _section('שחקנים'),
-          if (players.isEmpty) const Text('עדיין אין שחקנים', style: TextStyle(color: RK.muted)),
+          if (players.isEmpty) Text('עדיין אין שחקנים', style: TextStyle(color: RK.muted)),
           for (final p in players.where((p) => p.approved))
             Card(
               color: RK.navy,
@@ -316,12 +316,26 @@ class _AdminScreenState extends State<AdminScreen> {
           ),
 
           _section('מערכת'),
+          Card(
+            child: SwitchListTile(
+              title: const Text('עיצוב בהיר'),
+              secondary: Icon(RK.light ? Icons.light_mode : Icons.dark_mode),
+              value: RK.light,
+              onChanged: (v) async {
+                await app.setLight(v);
+                if (!mounted) return;
+                rebuildAll(context);
+                setState(() {});
+              },
+            ),
+          ),
+          const SizedBox(height: 8),
           OutlinedButton.icon(onPressed: _changeAdminPin, icon: const Icon(Icons.key), label: const Text('שינוי קוד מנהל')),
           const SizedBox(height: 8),
           OutlinedButton.icon(onPressed: () => checkForUpdate(context), icon: const Icon(Icons.system_update), label: const Text('בדיקת עדכון תוכנה')),
           const SizedBox(height: 16),
-          Text('Aikeff · גרסה $_version', textAlign: TextAlign.center, style: const TextStyle(color: RK.muted)),
-          const Text('פותח ע״י רובוכיף בע״מ', textAlign: TextAlign.center, style: TextStyle(color: RK.muted)),
+          Text('Aikeff · גרסה $_version', textAlign: TextAlign.center, style: TextStyle(color: RK.muted)),
+          Text('פותח ע״י רובוכיף בע״מ', textAlign: TextAlign.center, style: TextStyle(color: RK.muted)),
         ]),
       ),
     );
@@ -337,8 +351,8 @@ class _Stat extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 12),
         decoration: BoxDecoration(color: RK.navy, borderRadius: BorderRadius.circular(16)),
         child: Column(children: [
-          Text('$value', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: RK.orange)),
-          Text(label, style: const TextStyle(fontSize: 13, color: RK.muted)),
+          Text('$value', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: RK.accentText)),
+          Text(label, style: TextStyle(fontSize: 13, color: RK.muted)),
         ]),
       );
 }

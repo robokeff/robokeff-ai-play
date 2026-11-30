@@ -98,7 +98,7 @@ class _PinPadState extends State<PinPad> with SingleTickerProviderStateMixin {
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(
                       width: 3,
-                      color: (_msg?.isError ?? false) ? const Color(0xFFFF6B7A) : (i < _code.length ? _dotColors[i] : Colors.white30),
+                      color: (_msg?.isError ?? false) ? const Color(0xFFFF6B7A) : (i < _code.length ? _dotColors[i] : RK.textA(0.30)),
                     ),
                   ),
                   alignment: Alignment.center,
@@ -168,7 +168,7 @@ class _Key extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.all(6),
                 child: Text(label,
-                    style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700, color: del ? RK.orange : Colors.white)),
+                    style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700, color: del ? RK.accentText : RK.text)),
               ),
             ),
           ),

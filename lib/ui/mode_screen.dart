@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../main.dart';
 import 'connect_screen.dart';
 import 'hand_magic_screen.dart';
+import 'rules_screen.dart';
 import 'theme.dart';
 import '../vision/camera_rules.dart';
 
@@ -44,10 +45,17 @@ class ModeScreen extends StatelessWidget {
               icon: Icons.bluetooth,
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ConnectScreen())),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 14),
+            _ModeCard(
+              color: const Color(0xFF7C3AED),
+              title: 'הכללים שלי',
+              subtitle: 'אתם קובעים מה הרובוט עושה בכל סימן — פעולה אחת או רצף.',
+              icon: Icons.tune,
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RulesScreen())),
+            ),            const SizedBox(height: 24),
             const Text('מצבי מצלמה', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
             const SizedBox(height: 4),
-            const Text('בחרו איך שולטים ברובוט הווירטואלי', style: TextStyle(color: RK.muted)),
+            Text('בחרו איך שולטים ברובוט הווירטואלי', style: TextStyle(color: RK.muted)),
             const SizedBox(height: 10),
             for (final e in cameraModes.entries)
               Padding(
@@ -63,7 +71,7 @@ class ModeScreen extends StatelessWidget {
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(e.value.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                         const SizedBox(height: 4),
-                        Text(e.value.rules.map((r) => '${r.$1} ← ${r.$2}').join(' · '), style: const TextStyle(fontSize: 14, color: RK.muted)),
+                        Text(e.value.rules.map((r) => '${r.$1} ← ${r.$2}').join(' · '), style: TextStyle(fontSize: 14, color: RK.muted)),
                       ]),
                     ),
                   ),
@@ -98,14 +106,14 @@ class _ModeCard extends StatelessWidget {
               width: 64,
               height: 64,
               decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(20)),
-              child: Icon(icon, size: 34, color: Colors.white),
+              child: Icon(icon, size: 34, color: RK.text),
             ),
             const SizedBox(width: 16),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(title, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 4),
-                Text(subtitle, style: const TextStyle(fontSize: 15, color: RK.muted)),
+                Text(subtitle, style: TextStyle(fontSize: 15, color: RK.muted)),
               ]),
             ),
           ]),

@@ -99,7 +99,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       LinkState.connected => RK.green,
       LinkState.weak => RK.orange,
       LinkState.connecting => RK.sky,
-      LinkState.disconnected => Colors.white38,
+      LinkState.disconnected => RK.textA(0.38),
     };
     return Scaffold(
       appBar: AppBar(title: const Text('חיבור לרובוט M5')),
@@ -118,7 +118,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
             Padding(
               padding: const EdgeInsets.only(top: 10),
               child: Text('מזהה: ${app.m5.identity} · גרסה ${app.m5.identity!.version} · ${app.m5.latencyMs ?? '-'}ms',
-                  style: const TextStyle(color: RK.muted)),
+                  style: TextStyle(color: RK.muted)),
             ),
           if (_error != null)
             Padding(
@@ -153,9 +153,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
             const SizedBox(height: 20),
             const Text('בדיקות — הרימו את הרובוט, גלגלים באוויר', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
             if (!app.m5.motionEnabled)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.only(top: 6),
-                child: Text('בדיקות מנועים זמינות אחרי הפעלת "תנועה פיזית" בלוח הניהול.', style: TextStyle(color: RK.orange)),
+                child: Text('בדיקות מנועים זמינות אחרי הפעלת "תנועה פיזית" בלוח הניהול.', style: TextStyle(color: RK.accentText)),
               ),
             const SizedBox(height: 10),
             Wrap(spacing: 8, runSpacing: 8, children: [
@@ -195,7 +195,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
           const SizedBox(height: 20),
           Container(
             padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(color: const Color(0xFF5C2A00), borderRadius: BorderRadius.circular(14)),
+            decoration: BoxDecoration(color: RK.warnBg, borderRadius: BorderRadius.circular(14)),
             child: const Text(
               'הפקודות נלקחו מקוד האתר "מתכנתים בכיף" ועוד לא נבדקו על בקר אמיתי. תנועה פיזית כבויה עד שמדליקים אותה בלוח הניהול. '
               'בזמן בדיקות — הרימו את הרובוט כך שהגלגלים באוויר. כל פקודת תנועה נעצרת לבד בבקר אחרי עד 2 שניות.',

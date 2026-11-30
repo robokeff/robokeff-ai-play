@@ -1,4 +1,7 @@
-import 'dart:convert';
+      ),
+    );
+  }
+}import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +11,8 @@ import 'auth/pin_store.dart';
 import 'gesture_rules/gesture.dart';
 import 'm5_protocol/m5_repl.dart';
 import 'robot_transport/m5_ble_controller.dart';
+import 'game_engine/actions.dart';
+import 'game_engine/rules.dart';
 import 'ui/welcome_screen.dart';
 import 'ui/theme.dart';
 
@@ -31,6 +36,31 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> saveM5() => pins.prefs.setString('m5_config_v1', jsonEncode(m5.config.toJson()));
+
+  // ---------- עיצוב בהיר/כהה ----------
+  void loadTheme() => RK.light = pins.prefs.getBool('light_theme_v1') ?? false;
+
+  Future<void> setLight(bool v) async {
+    RK.light = v;
+    notifyListeners();
+    await pins.prefs.setBool('light_theme_v1', v);
+  }
+
+  // ---------- כללים של השחקן ----------
+  RuleSet rulesFor(Player? p) {
+    final raw = pins.prefs.getString('rules_v1_${p?.id ?? 'guest'}');
+    if (raw != null) return RuleSet.decode(raw);
+    // ברירת מחדל: המחוות שהמנהל הגדיר
+    return RuleSet(rules: {
+      for (final g in RuleSet.signs)
+        g: [if (mapping.commandFor(g) != null) actionFromCommand(mapping.commandFor(g)!)],
+    });
+  }
+  Future<void> saveRules(Player? p, RuleSet r) => pins.prefs.setString('rules_v1_${p?.id ?? 'guest'}', r.encode());
+
+  // ---------- סוג הרובוט במסך: רכב או דמות ----------
+  bool get humanoid => pins.prefs.getBool('figure_humanoid_v1') ?? true;
+  Future<void> setHumanoid(bool v) => pins.prefs.setBool('figure_humanoid_v1', v);
 }
 
 late AppState app;
@@ -44,7 +74,7 @@ Future<void> main() async {
           padding: const EdgeInsets.all(24),
           child: Center(
             child: Text('אופס, משהו השתבש.\n\n${details.exceptionAsString()}',
-                textDirection: TextDirection.rtl, style: const TextStyle(color: Colors.white, fontSize: 14)),
+                textDirection: TextDirection.rtl, style: TextStyle(color: RK.text, fontSize: 14)),
           ),
         ),
       );
@@ -53,6 +83,7 @@ Future<void> main() async {
     app = AppState(await PinStore.open());
     try {
       app.loadM5();
+      app.loadTheme();
     } catch (_) {}
     await app.pins.countAppOpen();
     runApp(const RobokeffApp());
@@ -73,7 +104,7 @@ class _StartupError extends StatelessWidget {
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(24),
               child: SelectableText('Aikeff לא הצליחה להיפתח. שלחו צילום מסך של ההודעה הזו:\n\n$error',
-                  textDirection: TextDirection.rtl, style: const TextStyle(color: Colors.white, fontSize: 14)),
+                  textDirection: TextDirection.rtl, style: TextStyle(color: RK.text, fontSize: 14)),
             ),
           ),
         ),
@@ -85,7 +116,9 @@ class RobokeffApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return AnimatedBuilder(
+      animation: app,
+      builder: (context, _) => MaterialApp(
       title: 'Aikeff',
       debugShowCheckedModeBanner: false,
       locale: const Locale('he'),
@@ -97,6 +130,7 @@ class RobokeffApp extends StatelessWidget {
       ],
       theme: buildTheme(),
       home: const WelcomeScreen(),
+      ),
     );
   }
 }

@@ -45,13 +45,24 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                     const SizedBox(width: 10),
                     Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       RichText(
-                        text: const TextSpan(style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: Colors.white), children: [
-                          TextSpan(text: 'Ai', style: TextStyle(color: RK.orange)),
+                        text: TextSpan(style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: RK.text), children: [
+                          TextSpan(text: 'Ai', style: TextStyle(color: RK.accentText)),
                           TextSpan(text: 'keff'),
                         ]),
                       ),
-                      const Text('BY ROBOKEFF', style: TextStyle(fontSize: 12, letterSpacing: 3, color: RK.muted)),
+                      Text('BY ROBOKEFF', style: TextStyle(fontSize: 12, letterSpacing: 3, color: RK.muted)),
                     ]),
+                    const Spacer(),
+                    IconButton(
+                      tooltip: RK.light ? 'עיצוב כהה' : 'עיצוב בהיר',
+                      icon: Icon(RK.light ? Icons.dark_mode : Icons.light_mode, color: RK.accentText),
+                      onPressed: () async {
+                        await app.setLight(!RK.light);
+                        if (!context.mounted) return;
+                        rebuildAll(context);
+                        setState(() {});
+                      },
+                    ),
                   ]),
                   const SizedBox(height: 28),
                   Container(
@@ -63,27 +74,27 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                         borderRadius: BorderRadius.circular(99),
                         border: Border.all(color: RK.orange.withValues(alpha: 0.4)),
                       ),
-                      child: const Text('מבית רובוכיף · חינוך לרובוטיקה מאז 2007', style: TextStyle(color: Color(0xFFFFCF8A), fontSize: 14)),
+                      child: Text('מבית רובוכיף · חינוך לרובוטיקה מאז 2007', style: TextStyle(color: RK.accentText, fontSize: 14)),
                     ),
                   ),
                   const SizedBox(height: 18),
                   const Text('המצלמה רואה.', style: TextStyle(fontSize: 44, fontWeight: FontWeight.w800, height: 1.05)),
                   RichText(
-                    text: const TextSpan(style: TextStyle(fontSize: 44, fontWeight: FontWeight.w800, height: 1.05, color: Colors.white), children: [
+                    text: TextSpan(style: TextStyle(fontSize: 44, fontWeight: FontWeight.w800, height: 1.05, color: RK.text), children: [
                       TextSpan(text: 'הרובוט '),
-                      TextSpan(text: 'זז.', style: TextStyle(color: RK.orange)),
+                      TextSpan(text: 'זז.', style: TextStyle(color: RK.accentText)),
                     ]),
                   ),
                   const SizedBox(height: 14),
-                  const Text('יד, פנים, גוף, קפיצה, צבע, כרטיס או כדור — הרובוט מבין ומגיב. בלי לכתוב קוד.',
-                      style: TextStyle(fontSize: 17, color: Color(0xFFC9D2EE), height: 1.5)),
+                  Text('יד, פנים, גוף, קפיצה, צבע, כרטיס או כדור — הרובוט מבין ומגיב. בלי לכתוב קוד.',
+                      style: TextStyle(fontSize: 17, color: RK.muted, height: 1.5)),
                   const SizedBox(height: 16),
                   Wrap(spacing: 8, runSpacing: 8, children: [
                     for (final m in cameraModes.values)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                         decoration: BoxDecoration(color: RK.navy, borderRadius: BorderRadius.circular(12)),
-                        child: Text(m.name, style: const TextStyle(fontSize: 14, color: Color(0xFFC9D2EE))),
+                        child: Text(m.name, style: TextStyle(fontSize: 14, color: RK.muted)),
                       ),
                   ]),
                   const SizedBox(height: 22),
@@ -93,31 +104,31 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                     decoration: BoxDecoration(
                       color: RK.navy.withValues(alpha: 0.9),
                       borderRadius: BorderRadius.circular(22),
-                      border: Border.all(color: Colors.white10),
+                      border: Border.all(color: RK.textA(0.10)),
                     ),
                     child: Row(children: [
                       Expanded(child: _Counter(label: 'פתיחות האפליקציה', value: opens)),
-                      Container(width: 1, height: 56, color: Colors.white12),
+                      Container(width: 1, height: 56, color: RK.textA(0.12)),
                       Expanded(child: _Counter(label: 'כניסות שחקנים', value: entries)),
                     ]),
                   ),
                   const SizedBox(height: 22),
                   FilledButton(
-                    style: FilledButton.styleFrom(backgroundColor: RK.orange, foregroundColor: RK.night, minimumSize: const Size.fromHeight(60)),
+                    style: FilledButton.styleFrom(backgroundColor: RK.orange, foregroundColor: RK.nightFixed, minimumSize: const Size.fromHeight(60)),
                     onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LoginScreen())).then((_) => setState(() {})),
                     child: const Text('מתחילים לשחק', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
                   ),
                   const SizedBox(height: 10),
                   OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(foregroundColor: Colors.white, minimumSize: const Size.fromHeight(52)),
+                    style: OutlinedButton.styleFrom(foregroundColor: RK.text, minimumSize: const Size.fromHeight(52)),
                     onPressed: () => checkForUpdate(context),
                     icon: const Icon(Icons.system_update),
                     label: const Text('בדיקת עדכון תוכנה'),
                   ),
                   const SizedBox(height: 18),
-                  Text('גרסה $_version', textAlign: TextAlign.center, style: const TextStyle(color: RK.muted, fontSize: 13)),
+                  Text('גרסה $_version', textAlign: TextAlign.center, style: TextStyle(color: RK.muted, fontSize: 13)),
                   const SizedBox(height: 4),
-                  const Text('פותח ע״י רובוכיף בע״מ', textAlign: TextAlign.center, style: TextStyle(color: RK.muted, fontSize: 13)),
+                  Text('פותח ע״י רובוכיף בע״מ', textAlign: TextAlign.center, style: TextStyle(color: RK.muted, fontSize: 13)),
                 ]),
               ),
             ),
@@ -161,7 +172,7 @@ class _Counter extends StatelessWidget {
   Widget build(BuildContext context) {
     final digits = value.toString().padLeft(5, '0');
     return Column(children: [
-      Text(label, style: const TextStyle(fontSize: 13, color: RK.muted)),
+      Text(label, style: TextStyle(fontSize: 13, color: RK.muted)),
       const SizedBox(height: 8),
       Directionality(
         textDirection: TextDirection.ltr,

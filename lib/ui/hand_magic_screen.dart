@@ -5,14 +5,19 @@ import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../game_engine/actions.dart';
 import '../game_engine/hand_magic_game.dart';
+import '../game_engine/rules.dart';
 import '../gesture_rules/gesture.dart';
 import '../gesture_rules/gesture_engine.dart';
 import '../main.dart';
+import '../robot_transport/humanoid.dart';
 import '../robot_transport/robot_controller.dart';
 import '../vision/camera_rules.dart';
 import '../vision/cards.dart';
 import '../vision/vision_hub.dart';
+import 'humanoid_painter.dart';
+import 'rules_screen.dart';
 import 'theme.dart';
 
 class HandMagicScreen extends StatefulWidget {
@@ -27,8 +32,19 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
   final robot = VirtualRobot();
   late final game = HandMagicGame(robot);
   final tracker = VisionHub();
-  late final GestureEngine engine;
+  late GestureEngine engine;
   late CameraMode _mode = widget.mode;
+  // דמות אדם
+  final human = Humanoid();
+  bool _figure = app.humanoid;
+  double _figStarX = 0.78;
+  int _figScore = 0;
+  final _rnd = math.Random();
+  // כללים של הילד
+  late RuleSet _rules = app.rulesFor(app.current);
+  Gesture _ruleCandidate = Gesture.none;
+  int _ruleCount = 0;
+  Gesture _fired = Gesture.none;
   String _detail = '';
   StreamSubscription<VisionResult>? _handSub;
   Timer? _loop;
@@ -44,7 +60,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    engine = GestureEngine(mapping: app.mapping, onCommand: _onCommand);
+    engine = GestureEngine(mapping: _rules.toMapping(), onCommand: _onCommand);
     app.m5.onLinkLost = () => engine.forceStop(DateTime.now());
     _startCamera();
     _loop = Timer.periodic(const Duration(milliseconds: 33), (_) => _tick());
@@ -65,7 +81,11 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
         if (_mode == CameraMode.jump) {
           // קפיצה = דהירה קצרה, ישירות (אירוע חד־פעמי ולא מחווה מתמשכת)
           if (r.jumped && !_emergency) {
-            robot.drive(1, maxDuration: const Duration(milliseconds: 700));
+            if (_figure) {
+              human.play(RobotAction.jump);
+            } else {
+              robot.drive(1, maxDuration: const Duration(milliseconds: 700));
+            }
             if (widget.useM5) _sendJump();
             _gesture = Gesture.openHand;
           } else {
@@ -73,10 +93,14 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
           }
           return;
         }
+        // הדמות מחקה ידיים (מצב גוף) וראש (מצב פנים)
+        human.mimicL = _figure && _mode == CameraMode.pose ? r.armL : null;
+        human.mimicR = _figure && _mode == CameraMode.pose ? r.armR : null;
+        human.mimicHead = _figure && _mode == CameraMode.face ? r.headTilt : null;
         if (r.card != null) _runCard(r.card!);
         _gesture = r.gesture;
-        if (_programRunning) return; // תוכנית כרטיס רצה — לא מערבבים
-        engine.feed(_gesture, DateTime.now());
+        if (_programRunning) return; // תוכנית רצה — לא מערבבים
+        _feed(_gesture);
       });
       if (mounted) setState(() {});
     } catch (e) {
@@ -84,14 +108,61 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     }
   }
 
+  /// מעביר סימן למנוע; סימן עם כלל של "תוכנית" מופעל פעם אחת כשהוא יציב.
+  void _feed(Gesture g) {
+    if (g == _ruleCandidate) {
+      _ruleCount++;
+    } else {
+      _ruleCandidate = g;
+      _ruleCount = 1;
+    }
+    final isProgram = g != Gesture.none && !_rules.isContinuous(g) && _rules.effective(g).isNotEmpty;
+    if (_ruleCount >= engine.stableFrames && g != _fired) {
+      _fired = g;
+      if (isProgram) _runActions(_rules.effective(g), signName(g, _mode.name));
+    }
+    engine.feed(isProgram ? Gesture.none : g, DateTime.now());
+  }
+
+  Future<void> _openRules() async {
+    engine.forceStop(DateTime.now());
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => RulesScreen(mode: _mode)));
+    if (!mounted) return;
+    setState(() {
+      _rules = app.rulesFor(app.current);
+      _fired = Gesture.none;
+      engine = GestureEngine(mapping: _rules.toMapping(), onCommand: _onCommand);
+    });
+  }
+
+  void _toast2(String t) {
+    _toast = t;
+    Future.delayed(const Duration(milliseconds: 1200), () {
+      if (mounted) setState(() => _toast = null);
+    });
+  }
+
   void _tick() {
     final now = DateTime.now();
     final dt = now.difference(_lastTick);
     _lastTick = now;
     engine.tick(now);
+    if (_figure) {
+      final e = human.step(dt);
+      if (e == 'edge') _toast2('הסתובבתי!');
+      if ((human.x - _figStarX).abs() < 0.05 && human.jumpY < 0.5) {
+        _figScore++;
+        do {
+          _figStarX = Humanoid.minX + _rnd.nextDouble() * (Humanoid.maxX - Humanoid.minX);
+        } while ((_figStarX - human.x).abs() < 0.25);
+        _toast2('⭐ כוכב!');
+      }
+      if (mounted) setState(() {});
+      return;
+    }
     final ev = game.update(dt);
     if (ev != null) {
-      _toast = switch (ev) { 'star' => '⭐ כוכב!', 'level' => 'עלית לשלב ${game.level}!', _ => 'אופס, קיר!' };
+      _toast = switch (ev) { 'star' => '⭐ כוכב!', 'level' => 'עלית לשלב ${game.level}!', _ => 'הסתובבתי!' };
       Future.delayed(const Duration(milliseconds: 1200), () {
         if (mounted) setState(() => _toast = null);
       });
@@ -103,6 +174,20 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
   void _onCommand(RobotCommand cmd, {required bool refresh}) {
     if (_emergency && cmd != RobotCommand.stop) return;
     const d = Duration(milliseconds: 1200);
+    if (_figure) {
+      switch (cmd) {
+        case RobotCommand.forward:
+          human.walk(0, max: d);
+        case RobotCommand.stop:
+          human.stand();
+        case RobotCommand.turnLeft:
+          human.walk(-1, max: d);
+        case RobotCommand.turnRight:
+          human.walk(1, max: d);
+      }
+      if (widget.useM5) _sendToM5(cmd);
+      return;
+    }
     switch (cmd) {
       case RobotCommand.forward:
         robot.drive(0.8, maxDuration: d);
@@ -151,6 +236,21 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     for (final step in card.steps) {
       if (token != _programToken || !mounted) break;
       final d = Duration(milliseconds: step.ms);
+      if (_figure) {
+        switch (step.cmd) {
+          case RobotCommand.forward:
+            human.walk(0, max: d);
+          case RobotCommand.turnLeft:
+            human.walk(-1, max: d);
+          case RobotCommand.turnRight:
+            human.walk(1, max: d);
+          case RobotCommand.stop:
+            human.stand();
+        }
+        if (widget.useM5) _sendStep(step, d);
+        await Future<void>.delayed(d);
+        continue;
+      }
       switch (step.cmd) {
         case RobotCommand.forward:
           robot.drive(step.speed, maxDuration: d);
@@ -165,6 +265,55 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
       await Future<void>.delayed(d);
     }
     robot.stop();
+    human.stand();
+    if (widget.useM5 && token == _programToken) _sendToM5(RobotCommand.stop);
+    if (mounted) setState(() => _programRunning = false);
+  }
+
+  /// מריץ רצף פעולות שהילד בחר (כלל ברמה 1 או 2) על הדמות/הרכב ועל M5.
+  Future<void> _runActions(List<RobotAction> acts, String sign) async {
+    if (_emergency || _programRunning || acts.isEmpty) return;
+    final token = ++_programToken;
+    setState(() {
+      _programRunning = true;
+      _toast = acts.map((a) => actionInfo[a]!.name).join(' ← ');
+    });
+    Future.delayed(const Duration(milliseconds: 1600), () {
+      if (mounted) setState(() => _toast = null);
+    });
+    for (final a in acts) {
+      if (token != _programToken || !mounted) break;
+      final info = actionInfo[a]!;
+      if (a == RobotAction.beep && widget.useM5) app.m5.playSound(1047).catchError((_) {});
+      if (_figure) {
+        human.play(a);
+        if (widget.useM5) {
+          for (final st in info.carSteps) {
+            _sendStep(st, Duration(milliseconds: st.ms));
+          }
+        }
+        await Future<void>.delayed(Duration(milliseconds: info.ms));
+      } else {
+        for (final st in info.carSteps) {
+          if (token != _programToken || !mounted) break;
+          final d = Duration(milliseconds: st.ms);
+          switch (st.cmd) {
+            case RobotCommand.forward:
+              robot.drive(st.speed, maxDuration: d);
+            case RobotCommand.turnLeft:
+              robot.turn(-st.speed, maxDuration: d);
+            case RobotCommand.turnRight:
+              robot.turn(st.speed, maxDuration: d);
+            case RobotCommand.stop:
+              robot.stop();
+          }
+          if (widget.useM5) _sendStep(st, d);
+          await Future<void>.delayed(d);
+        }
+      }
+    }
+    robot.stop();
+    human.stand();
     if (widget.useM5 && token == _programToken) _sendToM5(RobotCommand.stop);
     if (mounted) setState(() => _programRunning = false);
   }
@@ -199,6 +348,9 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     _programRunning = false;
     engine.forceStop(DateTime.now());
     robot.stop();
+    human.stand();
+    human.mimicL = human.mimicR = human.mimicHead = null;
+    _fired = Gesture.none;
     if (widget.useM5) _sendToM5(RobotCommand.stop);
     setState(() {
       _mode = m;
@@ -215,14 +367,15 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     setState(() => _emergency = !_emergency);
     engine.forceStop(DateTime.now());
     robot.stop();
+    human.stand();
     if (widget.useM5) _sendToM5(RobotCommand.stop);
   }
 
   void _simulate(Gesture g) {
-    final now = DateTime.now();
     for (var i = 0; i < engine.stableFrames; i++) {
-      engine.feed(g, now.add(Duration(milliseconds: i)));
+      _feed(g);
     }
+    _gesture = g;
   }
 
   @override
@@ -268,7 +421,9 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
         actions: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Center(child: Text('⭐ ${game.score}  · שלב ${game.level}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
+            child: Center(
+                child: Text(_figure ? '⭐ $_figScore' : '⭐ ${game.score}  · שלב ${game.level}',
+                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
           ),
         ],
       ),
@@ -291,6 +446,35 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
                   ),
               ],
             ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(children: [
+              Expanded(
+                child: SegmentedButton<bool>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(value: true, label: Text('דמות'), icon: Icon(Icons.accessibility_new)),
+                    ButtonSegment(value: false, label: Text('רכב'), icon: Icon(Icons.smart_toy_outlined)),
+                  ],
+                  selected: {_figure},
+                  onSelectionChanged: (v) {
+                    engine.forceStop(DateTime.now());
+                    robot.stop();
+                    human.stand();
+                    setState(() => _figure = v.first);
+                    app.setHumanoid(v.first);
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.tonalIcon(
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
+                onPressed: _openRules,
+                icon: const Icon(Icons.tune),
+                label: Text(_rules.level == 1 ? 'הכללים שלי' : 'כללים · רמה 2'),
+              ),
+            ]),
           ),
           if (_m5Note != null) _Banner(_m5Note!),
           Expanded(
@@ -332,7 +516,8 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
               margin: const EdgeInsets.fromLTRB(12, 6, 12, 6),
               decoration: BoxDecoration(color: RK.cream, borderRadius: BorderRadius.circular(22)),
               child: Stack(children: [
-                Positioned.fill(child: CustomPaint(painter: _ArenaPainter(robot, game))),
+                Positioned.fill(
+                    child: CustomPaint(painter: _figure ? HumanoidPainter(human, _figStarX) : _ArenaPainter(robot, game))),
                 if (_toast != null)
                   Center(
                     child: Container(
@@ -375,7 +560,7 @@ class _Banner extends StatelessWidget {
         width: double.infinity,
         margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
         padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: const Color(0xFF5C2A00), borderRadius: BorderRadius.circular(14)),
+        decoration: BoxDecoration(color: RK.warnBg, borderRadius: BorderRadius.circular(14)),
         child: Text(text, style: const TextStyle(fontSize: 14)),
       );
 }
@@ -414,7 +599,7 @@ class _ConfidenceBar extends StatelessWidget {
           const SizedBox(height: 8),
           ClipRRect(
             borderRadius: BorderRadius.circular(99),
-            child: LinearProgressIndicator(value: value, minHeight: 8, color: RK.green, backgroundColor: Colors.white12),
+            child: LinearProgressIndicator(value: value, minHeight: 8, color: RK.green, backgroundColor: RK.textA(0.12)),
           ),
         ]),
       );

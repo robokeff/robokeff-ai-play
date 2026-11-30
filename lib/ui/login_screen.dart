@@ -41,7 +41,7 @@ class _LoginScreenState extends State<LoginScreen> {
             const RobotAvatar(color: RK.blue, size: 64),
             const SizedBox(height: 10),
             const FittedBox(child: Text('מי משחק היום?', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800))),
-            Text(players.isEmpty ? 'הירשמו, והמנהל יאשר אתכם' : 'בחרו את הרובוט שלכם', style: const TextStyle(fontSize: 16, color: RK.muted)),
+            Text(players.isEmpty ? 'הירשמו, והמנהל יאשר אתכם' : 'בחרו את הרובוט שלכם', style: TextStyle(fontSize: 16, color: RK.muted)),
             const SizedBox(height: 16),
             Expanded(
               child: GridView.builder(
@@ -67,9 +67,9 @@ class _LoginScreenState extends State<LoginScreen> {
                           const SizedBox(height: 8),
                           FittedBox(child: Text(p.name, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700))),
                           if (!p.approved)
-                            const Padding(
+                            Padding(
                               padding: EdgeInsets.only(top: 4),
-                              child: Text('ממתין לאישור', style: TextStyle(fontSize: 13, color: RK.orange)),
+                              child: Text('ממתין לאישור', style: TextStyle(fontSize: 13, color: RK.accentText)),
                             ),
                         ]),
                       ),
@@ -79,11 +79,11 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ),
             OutlinedButton(
-              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(54), foregroundColor: Colors.white),
+              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(54), foregroundColor: RK.text),
               onPressed: _register,
               child: const Text('+ הרשמה של שחקן חדש', style: TextStyle(fontSize: 17)),
             ),
-            TextButton(onPressed: () => _openPin(null), child: const Text('כניסת מנהל', style: TextStyle(color: RK.muted, fontSize: 16))),
+            TextButton(onPressed: () => _openPin(null), child: Text('כניסת מנהל', style: TextStyle(color: RK.muted, fontSize: 16))),
           ]),
         ),
       ),

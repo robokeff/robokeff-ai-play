@@ -170,6 +170,20 @@ Gesture classifyPose({Pt? lWrist, Pt? rWrist, Pt? lShoulder, Pt? rShoulder, bool
   return Gesture.fist;
 }
 
+/// זווית יד מהכתף לשורש כף היד: 0 = למטה, π/2 = לצד, π = למעלה. (y גדל כלפי מטה)
+double? armAngle(Pt? shoulder, Pt? wrist) {
+  if (shoulder == null || wrist == null) return null;
+  final dx = (wrist.x - shoulder.x).abs(), dy = wrist.y - shoulder.y;
+  if (dx == 0 && dy == 0) return null;
+  return math.atan2(dx, dy);
+}
+
+/// הטיית ראש (מעלות, מ-ML Kit) → רדיאנים לדמות, מוגבל ל-±0.5.
+double headTiltFromRoll(double rollDeg, {bool mirrored = true}) {
+  final r = (mirrored ? -rollDeg : rollDeg) * math.pi / 180;
+  return r.clamp(-0.5, 0.5).toDouble();
+}
+
 /// מזהה קפיצות לפי גובה הירכיים לאורך זמן.
 class JumpDetector {
   final double threshold; // יחסית לרוחב הכתפיים

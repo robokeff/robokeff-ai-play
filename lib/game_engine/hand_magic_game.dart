@@ -30,8 +30,11 @@ class HandMagicGame {
   String? update(Duration dt) {
     final bumped = robot.step(dt);
     if (bumped) {
+      // מסתובב חצי סיבוב וממשיך פנימה — לא נתקע בקיר
       bumps++;
-      robot.stop();
+      robot.heading += math.pi;
+      robot.x += math.sin(robot.heading) * 0.03;
+      robot.y -= math.cos(robot.heading) * 0.03;
       return 'bump';
     }
     if (star.distanceTo(math.Point(robot.x, robot.y)) < pickRadius) {
