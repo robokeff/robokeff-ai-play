@@ -76,7 +76,8 @@ void main() {
   });
 
   group('פנים והבעות', () {
-    test('ראש ישר = קדימה', () => expect(classifyFace(roll: 0, pitch: 0, mirrored: false), Gesture.openHand));
+    test('ראש ישר = לא זז', () => expect(classifyFace(roll: 0, pitch: 0, mirrored: false), Gesture.none));
+    test('מבט למעלה = קדימה', () => expect(classifyFace(roll: 0, pitch: 20, mirrored: false), Gesture.openHand));
     test('הטיה = פנייה', () {
       expect(classifyFace(roll: 25, pitch: 0, mirrored: false), Gesture.handRight);
       expect(classifyFace(roll: -25, pitch: 0, mirrored: false), Gesture.handLeft);
@@ -87,7 +88,7 @@ void main() {
       expect(classifyFace(roll: 0, pitch: 0, yaw: 30, mirrored: false), Gesture.handRight);
       expect(classifyFace(roll: 0, pitch: 0, yaw: -30, mirrored: false), Gesture.handLeft);
       expect(classifyFace(roll: 0, pitch: 0, yaw: 30), Gesture.handLeft); // מראה
-      expect(classifyFace(roll: 0, pitch: 0, yaw: 8, mirrored: false), Gesture.openHand); // תזוזה קטנה
+      expect(classifyFace(roll: 0, pitch: 0, yaw: 8, mirrored: false), Gesture.none); // תזוזה קטנה — לא זז
     });
     test('חיוך = קדימה', () => expect(classifyExpression(smile: 0.9, leftEye: 0.9, rightEye: 0.9), Gesture.openHand));
     test('עיניים עצומות = עצור', () => expect(classifyExpression(smile: 0.9, leftEye: 0.1, rightEye: 0.1), Gesture.fist));
