@@ -69,18 +69,21 @@ void main() {
   test('הגדרות מנועים: הגבלת מהירות, היפוך והחלפת יציאות', () {
     final c = M5MotorConfig(speed: 100, invertRight: false);
     expect(c.toPorts(1, 1), (100, 100)); // עד 100
+    expect(c.toPorts(0.8, 0.8), (100, 100)); // גם כרטיסים ובלוקים מגיעים ל-100
     expect(M5MotorConfig(speed: 150, invertRight: false).toPorts(1, 1), (100, 100)); // מוגבל ל-100
     c.speed = 30;
     expect(c.toPorts(1, -1), (30, -30));
     c.invertLeft = true;
     expect(c.toPorts(1, 1), (-30, 30));
     c.leftPort = 2;
-    expect(c.toPorts(1, 0.5), (20, -30)); // 15 עולה למינימום 20
+    expect(c.toPorts(1, 0.5), (30, -30)); // חצי ומעלה = מהירות מלאה
   });
 
   test('לא שולחים מהירות חלשה מדי', () {
     final c = M5MotorConfig(speed: 40, invertRight: false);
-    expect(c.toPorts(0.3, 0.3), (20, 20)); // 12 עולה ל-20
+    expect(c.toPorts(0.3, 0.3), (24, 24)); // צעד איטי
+    expect(c.toPorts(0.8, 0.8), (40, 40)); // פקודות רגילות = כל המהירות מהסרגל
+    expect(c.toPorts(0.05, 0), (20, 0)); // 4 עולה ל-20
     expect(c.toPorts(-0.1, 0), (-20, 0));
     expect(c.toPorts(1, 1), (40, 40));
     expect(M5MotorConfig().speed, 40);

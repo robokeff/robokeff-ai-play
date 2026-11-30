@@ -232,7 +232,9 @@ class M5MotorConfig {
   (int, int) toPorts(double left, double right) {
     final s = speed.clamp(0, maxSpeed);
     int lift(double v) {
-      final x = (v.clamp(-1, 1) * s).round();
+      // כל פקודה אמיתית (קדימה/אחורה/פנייה) מקבלת את המהירות המלאה שנבחרה בסרגל
+      final f = v.abs() >= 0.5 ? v.sign : v.clamp(-1, 1) * 2;
+      final x = (f * s).round();
       if (x == 0) return 0;
       return x.abs() < minEffective ? x.sign * minEffective : x; // לא שולחים מהירות חלשה מדי
     }

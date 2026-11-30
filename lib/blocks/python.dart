@@ -38,7 +38,7 @@ class BlockPython {
   }
 
   String _cmd(RobotCommand c, double speed) => switch (c) {
-        RobotCommand.forward => _motors(speed, speed),
+        RobotCommand.forward => _motors(speed, speed), // speed עובר דרך toPorts → מהירות מלאה
         RobotCommand.backward => _motors(-speed, -speed),
         RobotCommand.turnLeft => _motors(-speed, speed),
         RobotCommand.turnRight => _motors(speed, -speed),

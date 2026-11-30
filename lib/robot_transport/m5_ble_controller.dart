@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../m5_protocol/m5_frames.dart';
 import '../m5_protocol/m5_repl.dart';
@@ -66,7 +67,12 @@ class M5BleController extends RobotController {
   /// סורק בקרים. ברירת מחדל: שמות שמתחילים ב-M5 (כמו באתר). showAll: כל ההתקנים.
   Future<List<ScanResult>> scan({Duration timeout = const Duration(seconds: 6), bool showAll = false}) async {
     if (await FlutterBluePlus.isSupported == false) throw Exception('המכשיר לא תומך ב-Bluetooth LE');
-    if (FlutterBluePlus.adapterStateNow != BluetoothAdapterState.on) throw Exception('Bluetooth כבוי. הדליקו אותו ונסו שוב.');
+    await ensureBluetoothOn();
+    if (FlutterBluePlus.isScanningNow) {
+      try {
+        await FlutterBluePlus.stopScan();
+      } catch (_) {}
+    }
     _set(LinkState.connecting, 'מחפשים בקר M5…');
     final found = <String, ScanResult>{};
     final sub = FlutterBluePlus.onScanResults.listen((rs) {
@@ -77,12 +83,43 @@ class M5BleController extends RobotController {
         if (showAll || isM5) found[r.device.remoteId.str] = r;
       }
     });
-    await FlutterBluePlus.startScan(timeout: timeout);
-    await FlutterBluePlus.isScanning.where((s) => s == false).first;
-    await sub.cancel();
+    try {
+      await FlutterBluePlus.startScan(timeout: timeout);
+      await FlutterBluePlus.isScanning.where((s) => s == false).first.timeout(timeout + const Duration(seconds: 4));
+    } on TimeoutException {
+      _log('scan stuck → stop');
+      try {
+        await FlutterBluePlus.stopScan();
+      } catch (_) {}
+    } finally {
+      await sub.cancel();
+    }
     final list = found.values.toList()..sort((a, b) => b.rssi.compareTo(a.rssi));
     if (list.isEmpty) _set(LinkState.disconnected, 'לא נמצא בקר. בדקו שהוא דולק וקרוב.');
     return list;
+  }
+
+  /// מחכה למצב האמיתי של ה-Bluetooth. מיד כשהאפליקציה עולה המצב "לא ידוע" —
+  /// אסור לפרש את זה ככבוי. אם הוא באמת כבוי, מבקשים מאנדרואיד להדליק.
+  Future<void> ensureBluetoothOn() async {
+    await [Permission.bluetoothScan, Permission.bluetoothConnect, Permission.locationWhenInUse].request();
+    Future<BluetoothAdapterState> settled(Duration t) => FlutterBluePlus.adapterState
+        .where((s) => s != BluetoothAdapterState.unknown && s != BluetoothAdapterState.turningOn)
+        .first
+        .timeout(t, onTimeout: () => FlutterBluePlus.adapterStateNow);
+    var st = await settled(const Duration(seconds: 4));
+    _log('adapter: $st');
+    if (st == BluetoothAdapterState.unauthorized) {
+      throw Exception('אין הרשאת Bluetooth. אשרו "מכשירים בקרבת מקום" בהגדרות האפליקציה.');
+    }
+    if (st != BluetoothAdapterState.on) {
+      try {
+        await FlutterBluePlus.turnOn(timeout: 10);
+      } catch (_) {}
+      st = await FlutterBluePlus.adapterState.where((s) => s == BluetoothAdapterState.on).first
+          .timeout(const Duration(seconds: 8), onTimeout: () => FlutterBluePlus.adapterStateNow);
+    }
+    if (st != BluetoothAdapterState.on) throw Exception('Bluetooth כבוי. הדליקו אותו ונסו שוב.');
   }
 
   Future<void> connectTo(BluetoothDevice d) async {
@@ -111,6 +148,10 @@ class M5BleController extends RobotController {
         break;
       } catch (e) {
         err = e;
+        _log('connect ${i + 1} failed: $e');
+        try {
+          await d.disconnect(); // משחרר חיבור תקוע לפני ניסיון נוסף
+        } catch (_) {}
         await Future<void>.delayed(Duration(milliseconds: 300 << i));
       }
     }
@@ -121,7 +162,7 @@ class M5BleController extends RobotController {
       if (s == BluetoothConnectionState.disconnected) _lost();
     });
 
-    final services = await d.discoverServices();
+    final services = await d.discoverServices().timeout(const Duration(seconds: 12));
     BluetoothCharacteristic? ch;
     for (final s in services) {
       if (s.uuid.str128.toLowerCase() != M5Frames.service128) continue;
