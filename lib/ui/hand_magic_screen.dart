@@ -28,6 +28,7 @@ import '../voice/voice_listener.dart';
 import 'cards_screen.dart';
 import 'connect_screen.dart';
 import 'm5_settings.dart';
+import 'battery.dart';
 import 'humanoid_painter.dart';
 import 'joystick.dart';
 import 'voice_screen.dart';
@@ -1075,6 +1076,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
       appBar: AppBar(
         title: Text(_joy && !_camOpen ? 'שלט ג\'ויסטיק' : 'מצב ${cameraModes[_mode]!.name}'),
         actions: [
+          if (app.m5.isConnected) const BatteryBadge(),
           IconButton(
             tooltip: _voiceOn ? 'הפסקת פקודות קוליות' : 'פקודות קוליות',
             onPressed: _toggleVoice,

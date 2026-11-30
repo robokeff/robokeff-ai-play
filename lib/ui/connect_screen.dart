@@ -10,6 +10,9 @@ import '../robot_transport/robot_controller.dart';
 import 'hand_magic_screen.dart';
 import 'm5_panels.dart';
 import 'm5_settings.dart';
+import '../diagnostics/error_journal.dart';
+import 'battery.dart';
+import 'errors_screen.dart';
 import 'theme.dart';
 
 /// חיבור לבקר M5: סריקה, בחירה, אימות זהות.
@@ -228,6 +231,12 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 padding: const EdgeInsets.only(top: 8),
                 child: Text('שגיאה אחרונה מהבקר: ${app.m5.lastError}', style: const TextStyle(fontSize: 14, color: Color(0xFFFF8A95))),
               ),
+            const BatteryTile(),
+            FilledButton.tonalIcon(
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ErrorsScreen())).then((_) => setState(() {})),
+              icon: const Icon(Icons.bug_report),
+              label: Text('יומן תקלות (${ErrorJournal.entries.length})${ErrorJournal.entries.any((e) => e.recurring) ? ' · יש חוזרות' : ''}'),
+            ),
             TextButton.icon(
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: app.m5.log.join('\n')));

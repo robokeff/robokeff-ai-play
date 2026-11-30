@@ -1,4 +1,8 @@
 import 'dart:convert';
+import 'ui/errors_screen.dart';
+import 'diagnostics/error_journal.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -210,6 +214,10 @@ class AppState extends ChangeNotifier {
     return pins.prefs.setString('fingers_v1', jsonEncode(j));
   }
 
+  /// סוג סוללת הרובוט (לחישוב אחוזים).
+  String get batteryType => pins.prefs.getString('battery_type_v1') ?? 'li2s';
+  Future<void> setBatteryType(String t) => pins.prefs.setString('battery_type_v1', t);
+
   /// איפה מתנגנים צלילים ומנגינות של כללים וכרטיסים: 0 = טלפון ורובוט, 1 = רק טלפון, 2 = רק רובוט.
   int get soundTarget => pins.prefs.getInt('sound_target_v1') ?? 0;
   Future<void> setSoundTarget(int v) => pins.prefs.setInt('sound_target_v1', v);
@@ -228,6 +236,8 @@ class AppState extends ChangeNotifier {
 }
 
 late AppState app;
+final appMessenger = GlobalKey<ScaffoldMessengerState>();
+final appNavigator = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -250,6 +260,25 @@ Future<void> main() async {
       app.loadTheme();
     } catch (_) {}
     await app.pins.countAppOpen();
+    // יומן תקלות קבוע: שגיאות אפליקציה + בקר; תקלה חוזרת → הצעה לשלוח לשיפור
+    ErrorJournal.init(app.pins.prefs, '');
+    PackageInfo.fromPlatform().then((i) => ErrorJournal.version = '${i.version}+${i.buildNumber}').catchError((_) => ErrorJournal.version);
+    final prevFlutter = FlutterError.onError;
+    FlutterError.onError = (d) {
+      ErrorJournal.record(d.exceptionAsString(), category: 'app');
+      prevFlutter?.call(d);
+    };
+    PlatformDispatcher.instance.onError = (e, st) {
+      ErrorJournal.record('$e', category: 'app');
+      return true;
+    };
+    ErrorJournal.onRecurring = (e) {
+      appMessenger.currentState?.showSnackBar(SnackBar(
+        duration: const Duration(seconds: 8),
+        content: Text('תקלה חוזרת (×${e.count}): ${e.message.length > 60 ? '${e.message.substring(0, 60)}…' : e.message}'),
+        action: SnackBarAction(label: 'לשליחה לשיפור', onPressed: () => appNavigator.currentState?.push(MaterialPageRoute(builder: (_) => const ErrorsScreen()))),
+      ));
+    };
     runApp(const RobokeffApp());
   } catch (e, st) {
     runApp(_StartupError('$e\n$st'));
@@ -283,6 +312,8 @@ class RobokeffApp extends StatelessWidget {
     return AnimatedBuilder(
       animation: app,
       builder: (context, _) => MaterialApp(
+      scaffoldMessengerKey: appMessenger,
+      navigatorKey: appNavigator,
       title: 'Aikeff',
       debugShowCheckedModeBanner: false,
       locale: const Locale('he'),

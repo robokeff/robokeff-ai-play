@@ -8,6 +8,7 @@ import '../m5_protocol/m5_frames.dart';
 import '../m5_protocol/m5_repl.dart';
 import '../media/hebrew_display.dart';
 import 'robot_controller.dart';
+import '../diagnostics/error_journal.dart';
 
 /// חיבור BLE לבקר M5-RCU לפי קוד האתר "מתכנתים בכיף" (גרסה 410):
 /// זיהוי במסגרות 86 AB … CF, ואז MicroPython raw REPL לפקודות.
@@ -63,7 +64,10 @@ class M5BleController extends RobotController {
     if (!_status.isClosed) _status.add(_last);
   }
 
+  static final _errorish = RegExp(r'failed|error|exception|timed out|busy|canceled|לא ענה|שגיאה|לא התקבל|נותק', caseSensitive: false);
+
   void _log(String s) {
+    if (_errorish.hasMatch(s)) ErrorJournal.record(s);
     log.add('${DateTime.now().toIso8601String().substring(11, 19)} $s');
     if (log.length > 200) log.removeAt(0);
   }
@@ -252,8 +256,8 @@ class M5BleController extends RobotController {
       }
     }
     if (id == null) throw Exception('ההתקן התחבר אבל לא אושר כבקר M5. בדקו שאין אפליקציה אחרת מחוברת אליו.');
+    if (identity?.id != id.id) _log('זוהה $id');
     identity = id;
-    _log('זוהה $id');
     await _send(M5Frames.build(0x87));
     await Future<void>.delayed(const Duration(milliseconds: 150));
     if (id.variant != 'DEBUG') {
@@ -317,7 +321,17 @@ class M5BleController extends RobotController {
     final c = _char;
     if (c == null) throw Exception('אין חיבור');
     final withoutResponse = !c.properties.write && c.properties.writeWithoutResponse;
-    await c.write(bytes, withoutResponse: withoutResponse, timeout: 5);
+    // אנדרואיד: "WRITE_REQUEST_BUSY" = הכתיבה הקודמת עוד לא הסתיימה. מחכים קצת ומנסים שוב — לא מנתקים.
+    for (var i = 0;; i++) {
+      try {
+        await c.write(bytes, withoutResponse: withoutResponse, timeout: 5);
+        return;
+      } catch (e) {
+        final busy = '$e'.contains('BUSY') || '$e'.contains('busy') || '$e'.contains('201');
+        if (!busy || i >= 5 || _char == null) rethrow;
+        await Future<void>.delayed(Duration(milliseconds: 20 << i));
+      }
+    }
   }
 
   /// כתיבה ארוכה: חבילות של 20 בייטים עם 8ms ביניהן, כמו באתר.
@@ -388,6 +402,24 @@ class M5BleController extends RobotController {
   Future<void> setLedMix(int r, int g, int b, {double seconds = 3}) =>
       _exec(M5Repl.rgbMix(r, g, b, seconds: seconds), timeout: Duration(milliseconds: (seconds * 1000).round() + 6000));
 
+  /// מתח הסוללה (וולט) — rcu.GetInVotage כמו באתר. null = לא נתמך.
+  double? batteryVolts;
+  DateTime? batteryAt;
+
+  Future<double?> readBattery() async {
+    final r = await _exec(
+        'import rcu\n'
+        'f = getattr(rcu, "GetInVotage", None) or getattr(rcu, "GetInVoltage", None)\n'
+        'print("ROBOKEFF_BAT:" + (str(f()) if f else "none"))\n',
+        waitForResult: true);
+    final m = RegExp(r'ROBOKEFF_BAT:(\S+)').firstMatch(r?.stdout ?? '');
+    var v = double.tryParse(m?.group(1) ?? '');
+    if (v != null && v > 100) v = v / 1000; // מיליוולט → וולט
+    batteryVolts = v;
+    batteryAt = DateTime.now();
+    return v;
+  }
+
   /// בדיקת חיישן מגע חיצוני: (שם הפונקציה שנמצאה, ערך, כל פונקציות Get בבקר).
   Future<(String, String, String)> probeTouch() async {
     final r = await _exec(M5Repl.touchProbe, waitForResult: true);
@@ -410,7 +442,10 @@ class M5BleController extends RobotController {
   (int, int, double, int)? _pendingMotion;
   bool _motionLoop = false;
 
+  DateTime lastMotion = DateTime.fromMillisecondsSinceEpoch(0);
+
   Future<void> _motion(int m1, int m2, double secs) async {
+    lastMotion = DateTime.now();
     _pendingMotion = (m1, m2, secs, _stopGeneration);
     if (_motionLoop) return; // הלולאה שרצה תשלח את הפקודה העדכנית
     _motionLoop = true;
@@ -475,6 +510,7 @@ class M5BleController extends RobotController {
   // ---- תנועה מדויקת (מקודדים) ----
   Future<void> _precise(String call, Duration timeout) async {
     _requireMotion();
+    lastMotion = DateTime.now();
     final gen = _stopGeneration;
     _pendingMotion = null;
     _log('precise $call');
@@ -524,8 +560,10 @@ class M5BleController extends RobotController {
 
   // ================= ניתוק =================
 
+  bool _reconnecting = false;
+
   Future<void> _lost() async {
-    if (_opening != null) return; // ניתוק בזמן פתיחת חיבור — ה-_open עצמו מטפל
+    if (_opening != null || _reconnecting) return; // כבר מטפלים — לולאה אחת בלבד
     _char = null;
     _replReady = false;
     _programRunning = false;
@@ -534,11 +572,19 @@ class M5BleController extends RobotController {
     _log('החיבור נותק — המנועים בבקר עוצרים בסוף התוכנית הנוכחית');
     final gen = ++_linkGen;
     const tries = 6;
+    _reconnecting = true;
+    try {
     for (var i = 0; i < tries; i++) {
       _set(LinkState.connecting, 'החיבור נותק. מתחברים מחדש (${i + 1}/$tries)…');
       await Future<void>.delayed(Duration(milliseconds: math.min(800 * (i + 1), 4000)));
       if (_userClosed || gen != _linkGen) return; // המשתמש ניתק או התחבר בעצמו
       try {
+        // משחררים את החיבור הישן לגמרי לפני ניסיון חדש (אחרת אנדרואיד מחזיר timeout / canceled)
+        try {
+          await _device?.disconnect();
+        } catch (_) {}
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+        await FlutterBluePlus.adapterState.where((s) => s == BluetoothAdapterState.on).first.timeout(const Duration(seconds: 5));
         await _openOnce();
         return;
       } catch (e) {
@@ -549,6 +595,9 @@ class M5BleController extends RobotController {
       }
     }
     _set(LinkState.disconnected, 'הבקר נותק. לחצו "התחברות מחדש".');
+    } finally {
+      _reconnecting = false;
+    }
   }
 
   @override
