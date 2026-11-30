@@ -65,6 +65,12 @@ class Humanoid {
         walk(1, max: Duration(milliseconds: actionInfo[a]!.ms));
       case RobotAction.stop:
         stand();
+      case RobotAction.left90 || RobotAction.left45:
+        walk(-1, max: Duration(milliseconds: actionInfo[a]!.ms));
+      case RobotAction.right90 || RobotAction.right45:
+        walk(1, max: Duration(milliseconds: actionInfo[a]!.ms));
+      case RobotAction.straightSync:
+        walk(0, max: Duration(milliseconds: actionInfo[a]!.ms));
       default:
         stand();
         _action = a;

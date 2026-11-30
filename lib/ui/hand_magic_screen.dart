@@ -419,6 +419,29 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
       }
       final info = actionInfo[a]!;
       if (a == RobotAction.beep && _m5) app.m5.playSound(1047).catchError((_) {});
+      // פנייה במעלות / נסיעה ישרה מסונכרנת: ברובוט — תוכנית מדויקת (מקודדים); במסך — אנימציה
+      final precise = _m5 && (preciseTurns.containsKey(a) || a == RobotAction.straightSync);
+      if (precise) {
+        final job = preciseTurns.containsKey(a) ? app.m5.turnDegrees(preciseTurns[a]!) : app.m5.driveSeconds(2);
+        if (_figure) {
+          human.play(a);
+        } else {
+          for (final st in info.carSteps) {
+            final d = Duration(milliseconds: st.ms);
+            st.cmd == RobotCommand.forward
+                ? robot.drive(st.speed, maxDuration: d)
+                : robot.turn(st.cmd == RobotCommand.turnLeft ? -st.speed : st.speed, maxDuration: d);
+          }
+        }
+        try {
+          await job;
+        } on PendingHardwareVerification {
+          _m5Note ??= 'הבקר מחובר, אבל "הרובוט האמיתי זז" כבוי. לוחצים "להפעיל רובוט" למעלה.';
+        } catch (e) {
+          if (mounted) setState(() => _m5Note = 'הרובוט החזיר שגיאה: $e');
+        }
+        continue;
+      }
       if (_figure) {
         human.play(a);
         if (_m5) _sendStepsInOrder(info.carSteps, token); // לפי הסדר, לא בבת אחת
@@ -1576,6 +1599,17 @@ class _GameHost extends BlockHost {
         await delay(const Duration(milliseconds: 300));
       case BlockType.motorOn:
         _move(b.motor, 0.8, const Duration(seconds: 60));
+      case BlockType.turnDeg:
+        final d = Duration(milliseconds: (b.value.abs() * math.pi / 180 / 2.2 * 1000).round());
+        _move(b.motor == RobotCommand.turnLeft ? RobotCommand.turnLeft : RobotCommand.turnRight, 1, d);
+        await delay(d);
+        _move(RobotCommand.stop, 0, Duration.zero);
+      case BlockType.driveCm:
+      case BlockType.driveSync:
+        final d = Duration(milliseconds: b.type == BlockType.driveCm ? (b.value.abs() * 50).round() : (b.seconds * 1000).round());
+        _move(b.motor == RobotCommand.backward ? RobotCommand.backward : RobotCommand.forward, 0.8, d);
+        await delay(d);
+        _move(RobotCommand.stop, 0, Duration.zero);
       case BlockType.action when nonStopActions.containsKey(b.action):
         _move(nonStopActions[b.action]!, 0.8, const Duration(seconds: 60));
       case BlockType.action:

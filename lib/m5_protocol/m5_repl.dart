@@ -251,7 +251,30 @@ class M5MotorConfig {
   static const maxSpeed = 100;
   Duration pulse;
 
-  M5MotorConfig({this.leftPort = 1, this.invertLeft = false, this.invertRight = true, this.speed = 40, this.pulse = const Duration(milliseconds: 1200)});
+  /// מידות הרובוט לתנועה מדויקת (ס״מ): קוטר גלגל, רוחב בין מרכזי הגלגלים, ומקדם כיול לפנייה.
+  double wheelCm, trackCm, turnCal;
+
+  M5MotorConfig(
+      {this.leftPort = 1,
+      this.invertLeft = false,
+      this.invertRight = true,
+      this.speed = 40,
+      this.pulse = const Duration(milliseconds: 1200),
+      this.wheelCm = 6,
+      this.trackCm = 12,
+      this.turnCal = 1.0});
+
+  /// כמה מעלות כל גלגל צריך להסתובב כדי שהרובוט יסתובב [robotDeg] מעלות במקום.
+  double turnMotorDegrees(double robotDeg) => robotDeg.abs() * trackCm / wheelCm * turnCal;
+
+  /// כמה מעלות גלגל = [cm] סנטימטרים.
+  double distanceMotorDegrees(double cm) => cm.abs() / (math.pi * wheelCm) * 360;
+
+  /// סימן המנוע (1/-1) ל-M1 ול-M2 עבור גלגל שמאל/ימין — כולל ההיפוך של M5.
+  (int, int) signs(double left, double right) {
+    final (a, b) = toPorts(left, right);
+    return (a >= 0 ? 1 : -1, b >= 0 ? 1 : -1);
+  }
 
   /// מתחת למהירות הזו המנועים לרוב לא מצליחים להזיז את הרובוט.
   static const minEffective = 20;
@@ -289,12 +312,16 @@ class M5MotorConfig {
     return leftPort == 1 ? (l, r) : (r, l);
   }
 
-  Map<String, dynamic> toJson() => {'leftPort': leftPort, 'invertLeft': invertLeft, 'invertRight': invertRight, 'speed': speed};
+  Map<String, dynamic> toJson() =>
+      {'leftPort': leftPort, 'invertLeft': invertLeft, 'invertRight': invertRight, 'speed': speed, 'wheelCm': wheelCm, 'trackCm': trackCm, 'turnCal': turnCal};
   static M5MotorConfig fromJson(Map<String, dynamic> j) => M5MotorConfig(
         leftPort: j['leftPort'] as int? ?? 1,
         invertLeft: j['invertLeft'] as bool? ?? false,
         invertRight: j['invertRight'] as bool? ?? true,
         speed: j['speed'] as int? ?? 40,
+        wheelCm: (j['wheelCm'] as num?)?.toDouble() ?? 6,
+        trackCm: (j['trackCm'] as num?)?.toDouble() ?? 12,
+        turnCal: (j['turnCal'] as num?)?.toDouble() ?? 1.0,
       );
 }
 
@@ -313,4 +340,124 @@ class M5Ports {
     led = p('led');
     touch = p('touch');
   }
+}
+
+/// תנועה מדויקת לפי המקודדים של המנועים (motor.GetMotorCode) — כמו באתר, עם שיפורים:
+/// האטה לקראת היעד, וגלגל שהגיע ליעד לא מופעל שוב. אם אין מקודדים — נסיעה לפי זמן משוער.
+class M5Motion {
+  static const helpers = '''def _rk_sync(sa, sb, speed, ticks, target):
+    if not hasattr(motor, 'GetMotorCode'):
+        motor.SetMotor(1, sa * speed)
+        motor.SetMotor(2, sb * speed)
+        try:
+            rcu.SetWaitForTime(ticks * 0.02 if ticks > 0 else target / (speed * 7.2))
+        finally:
+            motor.SetMotorStop(1)
+            motor.SetMotorStop(2)
+        return
+    s0 = [motor.GetMotorCode(1), motor.GetMotorCode(2)]
+    prev = [0, 0]
+    idle = [0, 0]
+    cur = [None, None]
+    n = 0
+    try:
+        while ticks <= 0 or n < ticks:
+            t = [abs(motor.GetMotorCode(1) - s0[0]), abs(motor.GetMotorCode(2) - s0[1])]
+            if target > 0 and t[0] >= target and t[1] >= target:
+                break
+            lim = speed * 0.4
+            c = max(-lim, min(lim, (t[0] - t[1]) * 0.35))
+            base = speed
+            if target > 0 and target - min(t) < target * 0.2:
+                base = max(22, speed * 0.6)
+            p = [base - c, base + c]
+            for i in (0, 1):
+                if target > 0 and t[i] >= target:
+                    if cur[i] != 0:
+                        motor.SetMotorStop(i + 1)
+                        cur[i] = 0
+                    continue
+                if t[i] > prev[i]:
+                    idle[i] = 0
+                else:
+                    idle[i] += 1
+                prev[i] = t[i]
+                if target > 0 and idle[i] > 100:
+                    raise RuntimeError('ENCODER_STALLED M' + str(i + 1))
+                v = (sa if i == 0 else sb) * int(max(15, min(100, p[i])))
+                if v != cur[i]:
+                    motor.SetMotor(i + 1, v)
+                    cur[i] = v
+            rcu.SetWaitForTime(0.02)
+            n += 1
+            if n > 3000:
+                break
+    finally:
+        motor.SetMotorStop(1)
+        motor.SetMotorStop(2)
+def _rk_turn(sa, sb, speed, target):
+    if not hasattr(motor, 'GetMotorCode'):
+        motor.SetMotor(1, sa * speed)
+        motor.SetMotor(2, sb * speed)
+        try:
+            rcu.SetWaitForTime(target / (speed * 7.2))
+        finally:
+            motor.SetMotorStop(1)
+            motor.SetMotorStop(2)
+        return
+    s0 = [motor.GetMotorCode(1), motor.GetMotorCode(2)]
+    done = [False, False]
+    prev = [0, 0]
+    idle = [0, 0]
+    cur = [None, None]
+    try:
+        while not (done[0] and done[1]):
+            for i in (0, 1):
+                if done[i]:
+                    continue
+                t = abs(motor.GetMotorCode(i + 1) - s0[i])
+                if t >= target:
+                    motor.SetMotorStop(i + 1)
+                    done[i] = True
+                    continue
+                v = speed if target - t > target * 0.3 else max(22, int(speed * 0.5))
+                v = (sa if i == 0 else sb) * v
+                if v != cur[i]:
+                    motor.SetMotor(i + 1, v)
+                    cur[i] = v
+                if t > prev[i]:
+                    idle[i] = 0
+                else:
+                    idle[i] += 1
+                prev[i] = t
+                if idle[i] > 300:
+                    raise RuntimeError('ENCODER_STALLED M' + str(i + 1))
+            rcu.SetWaitForTime(0.01)
+    finally:
+        motor.SetMotorStop(1)
+        motor.SetMotorStop(2)
+''';
+
+  static String _n(double v) => v.toStringAsFixed(1);
+
+  /// פנייה במקום: [deg] חיובי = ימינה, שלילי = שמאלה.
+  static String turnCall(M5MotorConfig c, double deg) {
+    final (sa, sb) = deg >= 0 ? c.signs(1, -1) : c.signs(-1, 1);
+    return '_rk_turn($sa, $sb, ${c.turnSpeed}, ${_n(c.turnMotorDegrees(deg))})';
+  }
+
+  /// נסיעה ישרה מסונכרנת למרחק (ס״מ). שלילי = אחורה.
+  static String driveCmCall(M5MotorConfig c, double cm) {
+    final (sa, sb) = cm >= 0 ? c.signs(1, 1) : c.signs(-1, -1);
+    return '_rk_sync($sa, $sb, ${math.max(c.speed, 30)}, 0, ${_n(c.distanceMotorDegrees(cm))})';
+  }
+
+  /// נסיעה ישרה מסונכרנת לפי זמן (שניות).
+  static String driveSecondsCall(M5MotorConfig c, double seconds, {bool forward = true}) {
+    final (sa, sb) = forward ? c.signs(1, 1) : c.signs(-1, -1);
+    return '_rk_sync($sa, $sb, ${math.max(c.speed, 30)}, ${(seconds.clamp(0.1, 60) * 50).round()}, 0)';
+  }
+
+  /// תוכנית שלמה לבקר עם פקודה אחת.
+  static String program(String call) => 'import rcu\nimport motor\n$helpers$call\n';
 }

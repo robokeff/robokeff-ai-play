@@ -87,6 +87,9 @@ class BlockRunner {
     host.onBlock(b);
     switch (b.type) {
       case BlockType.action:
+      case BlockType.turnDeg:
+      case BlockType.driveCm:
+      case BlockType.driveSync:
       case BlockType.motorOn:
       case BlockType.stop:
       case BlockType.beep:

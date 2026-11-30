@@ -25,6 +25,7 @@ Future<void> savePrograms(List<BlockProgram> ps) => app.pins.prefs.setString(_ke
 
 Color blockColor(BlockType t) => switch (t) {
       BlockType.action || BlockType.motorOn || BlockType.stop => const Color(0xFF2457F5),
+      BlockType.turnDeg || BlockType.driveCm || BlockType.driveSync => const Color(0xFF1D4ED8),
       BlockType.led || BlockType.beep => const Color(0xFFF08A00),
       BlockType.wait || BlockType.waitUntil => const Color(0xFF0891B2),
       BlockType.repeat || BlockType.forever => const Color(0xFF7C3AED),
@@ -33,7 +34,13 @@ Color blockColor(BlockType t) => switch (t) {
     };
 
 bool usesMotors(List<Block> bs) => bs.any((b) =>
-    b.type == BlockType.action || b.type == BlockType.motorOn || usesMotors(b.body) || usesMotors(b.elseBody));
+    b.type == BlockType.action ||
+    b.type == BlockType.motorOn ||
+    b.type == BlockType.turnDeg ||
+    b.type == BlockType.driveCm ||
+    b.type == BlockType.driveSync ||
+    usesMotors(b.body) ||
+    usesMotors(b.elseBody));
 
 // ============================ רשימת התוכניות ============================
 
@@ -426,6 +433,15 @@ class _Palette extends StatelessWidget {
             Block(BlockType.motorOn, motor: RobotCommand.turnRight),
             Block(BlockType.stop),
           ]),
+          group('תנועה מדויקת (מקודדים)', [
+            Block(BlockType.turnDeg, motor: RobotCommand.turnRight, value: 90),
+            Block(BlockType.turnDeg, motor: RobotCommand.turnLeft, value: 90),
+            Block(BlockType.turnDeg, motor: RobotCommand.turnRight, value: 45),
+            Block(BlockType.turnDeg, motor: RobotCommand.turnLeft, value: 45),
+            Block(BlockType.driveCm, motor: RobotCommand.forward, value: 30),
+            Block(BlockType.driveCm, motor: RobotCommand.backward, value: 20),
+            Block(BlockType.driveSync, motor: RobotCommand.forward, seconds: 2),
+          ]),
           group('אור וצליל', [for (final c in [2, 1, 3, 4, 7, 0]) Block(BlockType.led, led: c), Block(BlockType.beep)]),
           group('לולאות והמתנה', [Block(BlockType.repeat), Block(BlockType.forever), Block(BlockType.wait)]),
           group('ציורים, טקסט ומנגינות', [
@@ -479,6 +495,38 @@ class _BlockEditorState extends State<_BlockEditor> {
           for (final m in [RobotCommand.forward, RobotCommand.backward, RobotCommand.turnLeft, RobotCommand.turnRight])
             ChoiceChip(label: Text(motorNames[m]!), selected: b.motor == m, onSelected: (_) => setState(() => b.motor = m)),
         ]));
+      case BlockType.turnDeg:
+        children.addAll([
+          SegmentedButton<RobotCommand>(
+            segments: const [
+              ButtonSegment(value: RobotCommand.turnLeft, label: Text('↰ שמאלה')),
+              ButtonSegment(value: RobotCommand.turnRight, label: Text('↱ ימינה')),
+            ],
+            selected: {b.motor == RobotCommand.turnLeft ? RobotCommand.turnLeft : RobotCommand.turnRight},
+            onSelectionChanged: (v) => setState(() => b.motor = v.first),
+          ),
+          const SizedBox(height: 8),
+          Wrap(spacing: 6, children: [
+            for (final d in [15, 30, 45, 90, 135, 180, 360])
+              ChoiceChip(label: Text('$d°'), selected: b.value.round() == d, onSelected: (_) => setState(() => b.value = d.toDouble())),
+          ]),
+          Slider(min: 5, max: 360, divisions: 71, label: '${b.value.round()}°', value: b.value.clamp(5, 360).toDouble(), onChanged: (v) => setState(() => b.value = v.roundToDouble())),
+          Text('ברובוט: לפי המקודדים, קוטר הגלגל ורוחב הרובוט שהוגדרו במסך החיבור', style: TextStyle(color: RK.muted, fontSize: 13)),
+        ]);
+      case BlockType.driveCm:
+      case BlockType.driveSync:
+        children.addAll([
+          SegmentedButton<RobotCommand>(
+            segments: const [ButtonSegment(value: RobotCommand.forward, label: Text('קדימה')), ButtonSegment(value: RobotCommand.backward, label: Text('אחורה'))],
+            selected: {b.motor == RobotCommand.backward ? RobotCommand.backward : RobotCommand.forward},
+            onSelectionChanged: (v) => setState(() => b.motor = v.first),
+          ),
+          if (b.type == BlockType.driveCm)
+            Slider(min: 5, max: 200, divisions: 39, label: '${b.value.round()} ס״מ', value: b.value.clamp(5, 200).toDouble(), onChanged: (v) => setState(() => b.value = v.roundToDouble()))
+          else
+            Slider(min: 0.5, max: 10, divisions: 19, label: '${b.seconds} ש׳', value: b.seconds.clamp(0.5, 10).toDouble(), onChanged: (v) => setState(() => b.seconds = (v * 2).round() / 2)),
+          Text('נסיעה ישרה: הבקר משווה בין שני הגלגלים ומתקן — גם כשאחד מהם חלש יותר', style: TextStyle(color: RK.muted, fontSize: 13)),
+        ]);
       case BlockType.led:
         children.add(Wrap(spacing: 8, runSpacing: 8, children: [
           for (final c in M5Repl.ledPalette)
@@ -722,6 +770,21 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
           case RobotCommand.stop:
             robot.stop();
         }
+      case BlockType.turnDeg:
+        final d = Duration(milliseconds: (b.value.abs() * math.pi / 180 / 2.2 * 1000).round());
+        robot.turn(b.motor == RobotCommand.turnLeft ? -1 : 1, maxDuration: d);
+        await delay(d);
+        robot.stop();
+      case BlockType.driveCm:
+        final d = Duration(milliseconds: (b.value.abs() * 50).round());
+        robot.drive(b.motor == RobotCommand.backward ? -0.8 : 0.8, maxDuration: d);
+        await delay(d);
+        robot.stop();
+      case BlockType.driveSync:
+        final d = Duration(milliseconds: (b.seconds * 1000).round());
+        robot.drive(b.motor == RobotCommand.backward ? -0.8 : 0.8, maxDuration: d);
+        await delay(d);
+        robot.stop();
       case BlockType.action when nonStopActions.containsKey(b.action):
         robot.drive(nonStopActions[b.action] == RobotCommand.forward ? 0.8 : -0.8, maxDuration: const Duration(minutes: 2));
       case BlockType.action:

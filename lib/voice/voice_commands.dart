@@ -92,6 +92,7 @@ class VoiceParser {
   static const actionWords = <RobotAction, List<String>>{
     RobotAction.armsUp: ['ידיים למעלה', 'הרם ידיים', 'hands up', 'arms up'],
     RobotAction.backward: ['אחורה', 'אחורנית', 'רוורס', 'לאחור', 'backward', 'back', 'reverse'],
+    RobotAction.straightSync: ['נסיעה ישרה', 'ישר מסונכרן', 'סע ישר', 'straight'],
     RobotAction.left: ['שמאלה', 'שמאל', 'left'],
     RobotAction.right: ['ימינה', 'ימין', 'right'],
     RobotAction.forward: ['קדימה', 'קדימא', 'ישר', 'תסע', 'סע', 'נסע', 'forward', 'go'],
@@ -189,6 +190,13 @@ class VoiceParser {
     }
     for (final e in actionWords.entries) {
       if (e.value.any((w) => _has(n, w))) {
+        // "ימינה 90" / "שמאלה 45 מעלות" → פנייה מדויקת במעלות
+        if (e.key == RobotAction.left || e.key == RobotAction.right) {
+          final ninety = RegExp(r'\b90\b').hasMatch(n) || n.contains('תשעים');
+          final fortyFive = RegExp(r'\b45\b').hasMatch(n) || n.contains('ארבעים וחמש');
+          if (ninety) return VoiceCommand(VoiceKind.action, action: e.key == RobotAction.left ? RobotAction.left90 : RobotAction.right90, heard: heard);
+          if (fortyFive) return VoiceCommand(VoiceKind.action, action: e.key == RobotAction.left ? RobotAction.left45 : RobotAction.right45, heard: heard);
+        }
         if (nonStopWords.any((w) => n.contains(normalize(w)))) {
           if (e.key == RobotAction.forward) return VoiceCommand(VoiceKind.action, action: RobotAction.forwardNonStop, heard: heard);
           if (e.key == RobotAction.backward) return VoiceCommand(VoiceKind.action, action: RobotAction.backwardNonStop, heard: heard);

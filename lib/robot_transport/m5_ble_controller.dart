@@ -423,6 +423,25 @@ class M5BleController extends RobotController {
     await _motion(m1, m2, _bounded(maxDuration).inMilliseconds / 1000);
   }
 
+  // ---- תנועה מדויקת (מקודדים) ----
+  Future<void> _precise(String call, Duration timeout) async {
+    _requireMotion();
+    final gen = _stopGeneration;
+    _pendingMotion = null;
+    _log('precise $call');
+    await _exec(M5Motion.program(call), waitForResult: true, timeout: timeout, gen: gen);
+  }
+
+  /// פנייה במקום במעלות (חיובי = ימינה). מחכה עד שהרובוט סיים.
+  Future<void> turnDegrees(double deg) => _precise(M5Motion.turnCall(config, deg), const Duration(seconds: 12));
+
+  /// נסיעה ישרה מסונכרנת למרחק (ס״מ, שלילי = אחורה).
+  Future<void> driveCm(double cm) => _precise(M5Motion.driveCmCall(config, cm), Duration(seconds: 8 + (cm.abs() / 5).round()));
+
+  /// נסיעה ישרה מסונכרנת לפי זמן.
+  Future<void> driveSeconds(double s, {bool forward = true}) =>
+      _precise(M5Motion.driveSecondsCall(config, s, forward: forward), Duration(seconds: 6 + s.ceil()));
+
   /// מנגינה ברמקול של הבקר.
   Future<void> playMelody(List<String> lines) => _exec('import rcu\n${lines.join('\n')}\n', timeout: const Duration(seconds: 30));
 

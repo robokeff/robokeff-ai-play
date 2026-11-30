@@ -9,6 +9,9 @@ import '../media/melody.dart';
 
 /// סוגי בלוקים בתכנות של Aikeff.
 enum BlockType {
+  turnDeg, // פנייה במעלות (motor = ימינה/שמאלה, value = מעלות)
+  driveCm, // נסיעה ישרה מסונכרנת למרחק (motor = קדימה/אחורה, value = ס״מ)
+  driveSync, // נסיעה ישרה מסונכרנת לפי זמן (motor, seconds)
   action, // פעולה מוכנה (נפנוף, ריקוד…)
   motorOn, // להתחיל לנסוע/לפנות בלי לעצור
   stop, // לעצור
@@ -84,7 +87,9 @@ class Block {
   Map<String, dynamic> toJson() => {
         't': type.name,
         if (type == BlockType.action) 'a': action.name,
-        if (type == BlockType.motorOn) 'm': motor.name,
+        if (type == BlockType.motorOn || type == BlockType.turnDeg || type == BlockType.driveCm || type == BlockType.driveSync) 'm': motor.name,
+        if (type == BlockType.turnDeg || type == BlockType.driveCm) 'v': value,
+        if (type == BlockType.driveSync) 's': seconds,
         if (type == BlockType.led) 'l': led,
         if (type == BlockType.wait) 's': seconds,
         if (type == BlockType.repeat) 'n': times,
@@ -159,6 +164,9 @@ String conditionText(Block b) {
 String describe(Block b) => switch (b.type) {
       BlockType.action => '${actionInfo[b.action]!.emoji} ${actionInfo[b.action]!.name}',
       BlockType.motorOn => '🚗 ${motorNames[b.motor]} (ממשיך)',
+      BlockType.turnDeg => '${b.motor == RobotCommand.turnLeft ? '↰ שמאלה' : '↱ ימינה'} ${b.value.round()}°',
+      BlockType.driveCm => '🎯 ${b.motor == RobotCommand.backward ? 'אחורה' : 'קדימה'} ישר ${b.value.round()} ס״מ',
+      BlockType.driveSync => '🎯 ${b.motor == RobotCommand.backward ? 'אחורה' : 'קדימה'} ישר ${b.seconds % 1 == 0 ? b.seconds.toInt() : b.seconds} שניות',
       BlockType.stop => '■ עצור',
       BlockType.led => '💡 נורה: ${ledNames[b.led] ?? b.led}',
       BlockType.beep => '🔔 צפצוף',
@@ -173,6 +181,15 @@ String describe(Block b) => switch (b.type) {
     };
 
 /// אותה תוכנית בלי צלילים ומנגינות (כשבוחרים "צלילים רק בטלפון").
+/// האם התוכנית משתמשת בתנועה מדויקת (צריך לשלוח לבקר את פונקציות המקודדים).
+bool usesPrecise(List<Block> bs) => bs.any((b) =>
+    b.type == BlockType.turnDeg ||
+    b.type == BlockType.driveCm ||
+    b.type == BlockType.driveSync ||
+    (b.type == BlockType.action && (preciseTurns.containsKey(b.action) || b.action == RobotAction.straightSync)) ||
+    usesPrecise(b.body) ||
+    usesPrecise(b.elseBody));
+
 List<Block> withoutSound(List<Block> bs) => [
       for (final b in bs)
         if (b.type != BlockType.beep && b.type != BlockType.melody && !(b.type == BlockType.action && b.action == RobotAction.beep))

@@ -94,6 +94,7 @@ class _M5DriveSettingsState extends State<M5DriveSettings> {
             ]),
           ),
         _PortsTile(onChanged: widget.onChanged),
+        _GeometryTile(onChanged: _changed),
         ExpansionTile(
           title: const Text('הגדרות מתקדמות'),
           children: [
@@ -212,4 +213,73 @@ class _PortsTileState extends State<_PortsTile> {
           _row('👆', 'חיישן מגע חיצוני', M5Ports.touch, (p) => M5Ports.touch = p),
         ],
       );
+}
+
+
+/// מידות הרובוט לפניות במעלות ולנסיעה למרחק: קוטר גלגל, רוחב בין הגלגלים, כיול.
+class _GeometryTile extends StatefulWidget {
+  final VoidCallback onChanged;
+  const _GeometryTile({required this.onChanged});
+  @override
+  State<_GeometryTile> createState() => _GeometryTileState();
+}
+
+class _GeometryTileState extends State<_GeometryTile> {
+  String? _msg;
+
+  Future<void> _test(Future<void> Function() f, String name) async {
+    setState(() => _msg = '$name…');
+    try {
+      await f();
+      if (mounted) setState(() => _msg = '$name ✓ — בדקו כמה הרובוט באמת הסתובב/נסע וכוונו את הכיול');
+    } catch (e) {
+      if (mounted) setState(() => _msg = 'שגיאה: $e');
+    }
+  }
+
+  Widget _slider(String label, String unit, double v, double min, double max, int div, void Function(double) set) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('$label: ${v.toStringAsFixed(unit == '' ? 2 : 1)}$unit', style: const TextStyle(fontWeight: FontWeight.w600)),
+          Slider(
+            min: min,
+            max: max,
+            divisions: div,
+            value: v.clamp(min, max).toDouble(),
+            onChanged: (x) {
+              setState(() => set(double.parse(x.toStringAsFixed(2))));
+              widget.onChanged();
+            },
+          ),
+        ],
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final c = app.m5.config;
+    return ExpansionTile(
+      title: const Text('מידות הרובוט (פנייה במעלות ונסיעה ישרה)', style: TextStyle(fontWeight: FontWeight.w700)),
+      subtitle: Text('גלגל ${c.wheelCm} ס״מ · רוחב ${c.trackCm} ס״מ · כיול ${c.turnCal.toStringAsFixed(2)}', style: TextStyle(color: RK.muted, fontSize: 13)),
+      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      children: [
+        Text('מודדים בסרגל. רוחב = המרחק בין מרכזי שני הגלגלים. פנייה של 90° = זווית × רוחב ÷ קוטר × כיול (מעלות גלגל).',
+            style: TextStyle(color: RK.muted, fontSize: 13)),
+        const SizedBox(height: 6),
+        _slider('קוטר גלגל', ' ס״מ', c.wheelCm, 3, 12, 90, (v) => c.wheelCm = v),
+        _slider('רוחב בין הגלגלים', ' ס״מ', c.trackCm, 5, 30, 50, (v) => c.trackCm = v),
+        _slider('כיול פנייה', '', c.turnCal, 0.5, 2.0, 30, (v) => c.turnCal = v),
+        Text('הרובוט מסתובב פחות מדי? מגדילים את הכיול. יותר מדי? מקטינים.', style: TextStyle(color: RK.muted, fontSize: 12)),
+        if (app.m5.isConnected) ...[
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            OutlinedButton(onPressed: () => _test(() => app.m5.turnDegrees(-90), 'שמאלה 90°'), child: const Text('↰ 90°')),
+            OutlinedButton(onPressed: () => _test(() => app.m5.turnDegrees(90), 'ימינה 90°'), child: const Text('↱ 90°')),
+            OutlinedButton(onPressed: () => _test(() => app.m5.turnDegrees(45), 'ימינה 45°'), child: const Text('↗ 45°')),
+            OutlinedButton(onPressed: () => _test(() => app.m5.driveCm(30), 'ישר 30 ס״מ'), child: const Text('🎯 ישר 30 ס״מ')),
+          ]),
+          if (_msg != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_msg!, style: const TextStyle(fontSize: 13))),
+        ],
+      ],
+    );
+  }
 }
