@@ -5,6 +5,7 @@ import 'connect_screen.dart';
 import 'hand_magic_screen.dart';
 import 'rules_screen.dart';
 import 'theme.dart';
+import 'welcome_screen.dart' show shareApp;
 import '../vision/camera_rules.dart';
 
 class ModeScreen extends StatelessWidget {
@@ -17,6 +18,7 @@ class ModeScreen extends StatelessWidget {
       appBar: AppBar(
         title: Text(p == null ? 'Robokeff AI Play' : 'שלום ${p.name}'),
         actions: [
+          IconButton(tooltip: 'שיתוף בוואטסאפ', icon: const Icon(Icons.share), onPressed: () => shareApp(context)),
           IconButton(
             tooltip: 'החלפת שחקן',
             icon: const Icon(Icons.logout),

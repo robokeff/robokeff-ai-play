@@ -8,7 +8,7 @@ import 'connect_screen.dart';
 import 'login_screen.dart' show askName, PinScreen;
 import 'pin_pad.dart';
 import 'theme.dart';
-import 'welcome_screen.dart' show checkForUpdate;
+import 'welcome_screen.dart' show checkForUpdate, shareApp;
 
 class AdminScreen extends StatefulWidget {
   const AdminScreen({super.key});
@@ -333,6 +333,13 @@ class _AdminScreenState extends State<AdminScreen> {
           OutlinedButton.icon(onPressed: _changeAdminPin, icon: const Icon(Icons.key), label: const Text('שינוי קוד מנהל')),
           const SizedBox(height: 8),
           OutlinedButton.icon(onPressed: () => checkForUpdate(context), icon: const Icon(Icons.system_update), label: const Text('בדיקת עדכון תוכנה')),
+          const SizedBox(height: 8),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFF25D366), foregroundColor: Colors.white),
+            onPressed: () => shareApp(context),
+            icon: const Icon(Icons.share),
+            label: const Text('שיתוף האפליקציה בוואטסאפ'),
+          ),
           const SizedBox(height: 16),
           Text('Aikeff · גרסה $_version', textAlign: TextAlign.center, style: TextStyle(color: RK.muted)),
           Text('פותח ע״י רובוכיף בע״מ', textAlign: TextAlign.center, style: TextStyle(color: RK.muted)),

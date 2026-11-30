@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../main.dart';
+import '../share/whatsapp_share.dart';
 import '../update/updater.dart';
 import '../vision/camera_rules.dart';
 import 'login_screen.dart';
@@ -124,6 +125,13 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                     onPressed: () => checkForUpdate(context),
                     icon: const Icon(Icons.system_update),
                     label: const Text('בדיקת עדכון תוכנה'),
+                  ),
+                  const SizedBox(height: 10),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(backgroundColor: const Color(0xFF25D366), foregroundColor: Colors.white, minimumSize: const Size.fromHeight(52)),
+                    onPressed: () => shareApp(context),
+                    icon: const Icon(Icons.share),
+                    label: const Text('שיתוף בוואטסאפ'),
                   ),
                   const SizedBox(height: 18),
                   Text('גרסה $_version', textAlign: TextAlign.center, style: TextStyle(color: RK.muted, fontSize: 13)),
@@ -258,4 +266,14 @@ class _LogoPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter old) => false;
+}
+
+/// פותח את וואטסאפ עם הודעה וקישור להורדה.
+Future<void> shareApp(BuildContext context) async {
+  final ok = await WhatsAppShare.share(from: app.current?.name);
+  if (!ok && context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('לא הצלחנו לפתוח את וואטסאפ. בדקו שהוא מותקן בטלפון.')),
+    );
+  }
 }
