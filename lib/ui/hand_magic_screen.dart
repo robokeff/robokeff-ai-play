@@ -421,11 +421,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
       if (a == RobotAction.beep && _m5) app.m5.playSound(1047).catchError((_) {});
       if (_figure) {
         human.play(a);
-        if (_m5) {
-          for (final st in info.carSteps) {
-            _sendStep(st, Duration(milliseconds: st.ms));
-          }
-        }
+        if (_m5) _sendStepsInOrder(info.carSteps, token); // לפי הסדר, לא בבת אחת
         await Future<void>.delayed(Duration(milliseconds: info.ms));
       } else {
         for (final st in info.carSteps) {
@@ -457,6 +453,15 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     human.stand();
     if (_m5 && token == _programToken) _sendToM5(RobotCommand.stop);
     if (mounted) setState(() => _programRunning = false);
+  }
+
+  Future<void> _sendStepsInOrder(List<CardStep> steps, int token) async {
+    for (final st in steps) {
+      if (token != _programToken || !mounted) return;
+      final d = Duration(milliseconds: st.ms);
+      _sendStep(st, d);
+      await Future<void>.delayed(d);
+    }
   }
 
   Future<void> _sendStep(CardStep step, Duration d) async {

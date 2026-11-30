@@ -357,6 +357,32 @@ class M5BleController extends RobotController {
     if (!motionEnabled) throw PendingHardwareVerification('"הרובוט האמיתי זז" כבוי — מפעילים אותו במסך החיבור');
   }
 
+  // ---- ערוץ תנועה: תמיד רק הפקודה האחרונה (ג'ויסטיק/קול שולחים הרבה) ----
+  (int, int, double, int)? _pendingMotion;
+  bool _motionLoop = false;
+
+  Future<void> _motion(int m1, int m2, double secs) async {
+    _pendingMotion = (m1, m2, secs, _stopGeneration);
+    if (_motionLoop) return; // הלולאה שרצה תשלח את הפקודה העדכנית
+    _motionLoop = true;
+    try {
+      while (_pendingMotion != null) {
+        final p = _pendingMotion!;
+        _pendingMotion = null;
+        if (p.$4 != _stopGeneration) continue;
+        try {
+          await _exec(M5Repl.timedMotors(p.$1, p.$2, p.$3), gen: p.$4);
+        } catch (e) {
+          lastError = '$e';
+          _log('motion error: $e');
+          if (_pendingMotion == null) rethrow;
+        }
+      }
+    } finally {
+      _motionLoop = false;
+    }
+  }
+
   Duration _bounded(Duration d) => d > const Duration(seconds: 2) ? const Duration(seconds: 2) : d;
 
   @override
@@ -366,7 +392,7 @@ class M5BleController extends RobotController {
     final (m1, m2) = config.toPorts(speed, speed);
     _log('drive M1=$m1 M2=$m2');
     if (gen != _stopGeneration) return;
-    await _exec(M5Repl.timedMotors(m1, m2, _bounded(maxDuration).inMilliseconds / 1000), gen: gen);
+    await _motion(m1, m2, _bounded(maxDuration).inMilliseconds / 1000);
   }
 
   /// פנייה במקום: ימינה = שמאל קדימה, ימין אחורה (כמו "Turn Center Right M1 30 M2 -30").
@@ -378,7 +404,7 @@ class M5BleController extends RobotController {
     final (m1, m2) = config.toPorts(d, -d);
     _log('turn M1=$m1 M2=$m2');
     if (gen != _stopGeneration) return;
-    await _exec(M5Repl.timedMotors(m1, m2, _bounded(maxDuration).inMilliseconds / 1000), gen: gen);
+    await _motion(m1, m2, _bounded(maxDuration).inMilliseconds / 1000);
   }
 
   /// ג'ויסטיק: גלגל שמאל/ימין (-1..1) ביחס ישיר, מוגבל בזמן.
@@ -388,7 +414,7 @@ class M5BleController extends RobotController {
     final (m1, m2) = config.toPortsRaw(left, right);
     _log('joy M1=$m1 M2=$m2');
     if (gen != _stopGeneration) return;
-    await _exec(M5Repl.timedMotors(m1, m2, _bounded(maxDuration).inMilliseconds / 1000), gen: gen);
+    await _motion(m1, m2, _bounded(maxDuration).inMilliseconds / 1000);
   }
 
   /// מנגינה ברמקול של הבקר.
@@ -407,7 +433,9 @@ class M5BleController extends RobotController {
     _stopGeneration++;
     if (_char == null) return;
     _log('STOP');
-    _lock = Future.value(); // פקודות שממתינות בתור כבר לא רלוונטיות
+    _pendingMotion = null; // תנועה שחיכתה — מבוטלת
+    // לא עוקפים את התור: שליחה במקביל מערבבת בייטים והבקר "לא עונה".
+    // פקודות תנועה שממתינות מדלגות (gen), כך שהעצירה יוצאת מיד אחרי הפקודה הנוכחית.
     _programRunning = true; // מכריח Ctrl-C לפני תוכנית העצירה
     await _exec(M5Repl.stopAll, timeout: const Duration(seconds: 4));
   }
