@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -23,6 +24,11 @@ class M5BleController extends RobotController {
   StreamSubscription<List<int>>? _rx;
   StreamSubscription<BluetoothConnectionState>? _conn;
   bool _userClosed = false;
+  int _linkGen = 0; // חיבור חדש מבטל ניסיונות חיבור-מחדש ישנים
+  Future<void>? _opening; // לא פותחים שני חיבורים במקביל
+  /// הבקר האחרון שהתחברנו אליו — להתחברות מחדש מהירה בלי סריקה.
+  String? lastDeviceId, lastDeviceName;
+  void Function(String id, String name)? onRemember;
   M5Identity? identity;
   int? latencyMs;
   final List<int> _raw = [];
@@ -68,12 +74,13 @@ class M5BleController extends RobotController {
   Future<List<ScanResult>> scan({Duration timeout = const Duration(seconds: 6), bool showAll = false}) async {
     if (await FlutterBluePlus.isSupported == false) throw Exception('המכשיר לא תומך ב-Bluetooth LE');
     await ensureBluetoothOn();
+    final wasConnected = isConnected; // בקר מחובר לא משדר — אסור לסמן אותו "לא נמצא"
     if (FlutterBluePlus.isScanningNow) {
       try {
         await FlutterBluePlus.stopScan();
       } catch (_) {}
     }
-    _set(LinkState.connecting, 'מחפשים בקר M5…');
+    if (!wasConnected) _set(LinkState.connecting, 'מחפשים בקר M5…');
     final found = <String, ScanResult>{};
     final sub = FlutterBluePlus.onScanResults.listen((rs) {
       for (final r in rs) {
@@ -95,7 +102,7 @@ class M5BleController extends RobotController {
       await sub.cancel();
     }
     final list = found.values.toList()..sort((a, b) => b.rssi.compareTo(a.rssi));
-    if (list.isEmpty) _set(LinkState.disconnected, 'לא נמצא בקר. בדקו שהוא דולק וקרוב.');
+    if (list.isEmpty && !wasConnected && !isConnected) _set(LinkState.disconnected, 'לא נמצא בקר. בדקו שהוא דולק וקרוב, או לחצו "התחברות מחדש".');
     return list;
   }
 
@@ -123,13 +130,48 @@ class M5BleController extends RobotController {
   }
 
   Future<void> connectTo(BluetoothDevice d) async {
+    if (isConnected && _device?.remoteId == d.remoteId) return; // כבר מחובר לבקר הזה
+    if (_device != null && _device!.remoteId != d.remoteId) {
+      try {
+        await _device!.disconnect();
+      } catch (_) {}
+    }
     _device = d;
     _userClosed = false;
-    await _open();
+    _linkGen++;
+    await _openOnce();
+  }
+
+  /// התחברות מחדש לבקר האחרון — בלי סריקה (בקר שכבר מחובר לטלפון לא מופיע בסריקה).
+  Future<void> reconnectLast() async {
+    await ensureBluetoothOn();
+    // אם הטלפון עדיין מחובר לבקר ברמת המערכת — משתמשים בחיבור הזה
+    for (final d in FlutterBluePlus.connectedDevices) {
+      final n = d.platformName.toUpperCase();
+      if (d.remoteId.str == lastDeviceId || n.startsWith('M5')) return connectTo(d);
+    }
+    final id = lastDeviceId;
+    if (id == null) throw Exception('עוד לא התחברנו לבקר. לחצו "חיפוש בקר".');
+    await connectTo(BluetoothDevice.fromId(id));
+  }
+
+  Future<void> _openOnce() {
+    final o = _opening;
+    if (o != null) return o;
+    final f = _open().whenComplete(() => _opening = null);
+    _opening = f;
+    return f;
   }
 
   @override
   Future<void> connect() async {
+    if (isConnected) return;
+    if (lastDeviceId != null) {
+      try {
+        await reconnectLast();
+        return;
+      } catch (_) {}
+    }
     final list = await scan();
     if (list.isEmpty) throw Exception('לא נמצא בקר M5');
     await connectTo(list.first.device);
@@ -143,7 +185,7 @@ class M5BleController extends RobotController {
     Object? err;
     for (var i = 0; i < 3; i++) {
       try {
-        await d.connect(timeout: const Duration(seconds: 10), autoConnect: false);
+        if (!d.isConnected) await d.connect(timeout: const Duration(seconds: 10), autoConnect: false);
         err = null;
         break;
       } catch (e) {
@@ -180,7 +222,14 @@ class M5BleController extends RobotController {
     d.cancelWhenDisconnected(_rx!);
     await ch.setNotifyValue(true); // האתר מדליק התראות לפני הזיהוי
     await Future<void>.delayed(const Duration(milliseconds: 150));
+    // קישור מהיר ויציב יותר (אנדרואיד): עדיפות גבוהה = פחות השהיה בשלט ובקול
+    try {
+      await d.requestConnectionPriority(connectionPriorityRequest: ConnectionPriority.high);
+    } catch (_) {}
     await _setup();
+    lastDeviceId = d.remoteId.str;
+    lastDeviceName = d.platformName.isEmpty ? 'M5' : d.platformName;
+    onRemember?.call(lastDeviceId!, lastDeviceName!);
     motionEnabled = true; // מתחברים = הרובוט האמיתי זז (אפשר לכבות במסך החיבור)
     _set(LinkState.connected, 'מחובר ✓ · ${identity!.id}');
   }
@@ -476,22 +525,30 @@ class M5BleController extends RobotController {
   // ================= ניתוק =================
 
   Future<void> _lost() async {
+    if (_opening != null) return; // ניתוק בזמן פתיחת חיבור — ה-_open עצמו מטפל
     _char = null;
     _replReady = false;
     _programRunning = false;
     onLinkLost?.call();
     if (_userClosed) return;
     _log('החיבור נותק — המנועים בבקר עוצרים בסוף התוכנית הנוכחית');
-    for (var i = 0; i < 3; i++) {
-      _set(LinkState.connecting, 'החיבור נותק. מתחברים מחדש (${i + 1}/3)…');
-      await Future<void>.delayed(Duration(milliseconds: 800 << i));
-      if (_userClosed) return;
+    final gen = ++_linkGen;
+    const tries = 6;
+    for (var i = 0; i < tries; i++) {
+      _set(LinkState.connecting, 'החיבור נותק. מתחברים מחדש (${i + 1}/$tries)…');
+      await Future<void>.delayed(Duration(milliseconds: math.min(800 * (i + 1), 4000)));
+      if (_userClosed || gen != _linkGen) return; // המשתמש ניתק או התחבר בעצמו
       try {
-        await _open();
+        await _openOnce();
         return;
-      } catch (_) {}
+      } catch (e) {
+        _log('reconnect ${i + 1} failed: $e');
+        try {
+          await _device?.disconnect(); // משחררים חיבור תקוע לפני הניסיון הבא
+        } catch (_) {}
+      }
     }
-    _set(LinkState.disconnected, 'הבקר נותק. לחצו "חיבור" כדי לנסות שוב.');
+    _set(LinkState.disconnected, 'הבקר נותק. לחצו "התחברות מחדש".');
   }
 
   @override

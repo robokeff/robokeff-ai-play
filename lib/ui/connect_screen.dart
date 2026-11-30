@@ -81,6 +81,20 @@ class _ConnectScreenState extends State<ConnectScreen> {
     if (mounted) setState(() => _busy = false);
   }
 
+  Future<void> _reconnect() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      if (!await _permissions()) throw Exception('צריך אישור Bluetooth כדי להתחבר לרובוט');
+      await app.m5.reconnectLast();
+    } catch (e) {
+      _error = '${e.toString().replaceFirst('Exception: ', '')}\nאפשר גם "חיפוש בקר".';
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
   Future<void> _connect(ScanResult r) async {
     setState(() {
       _busy = true;
@@ -130,6 +144,15 @@ class _ConnectScreenState extends State<ConnectScreen> {
             ),
           const SizedBox(height: 16),
           if (!connected) ...[
+            if (app.m5.lastDeviceId != null) ...[
+              FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1F8A5B)),
+                onPressed: _busy ? null : _reconnect,
+                icon: const Icon(Icons.bluetooth_connected),
+                label: Text('התחברות מחדש ל-${app.m5.lastDeviceName ?? 'M5'}'),
+              ),
+              const SizedBox(height: 8),
+            ],
             FilledButton.icon(
               onPressed: _busy ? null : () => _scan(),
               icon: const Icon(Icons.bluetooth_searching),

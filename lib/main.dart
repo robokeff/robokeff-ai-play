@@ -33,6 +33,12 @@ class AppState extends ChangeNotifier {
   void loadM5() {
     final raw = pins.prefs.getString('m5_config_v2');
     if (raw != null) m5.config = M5MotorConfig.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    m5.lastDeviceId = pins.prefs.getString('m5_last_id_v1');
+    m5.lastDeviceName = pins.prefs.getString('m5_last_name_v1');
+    m5.onRemember = (id, name) {
+      pins.prefs.setString('m5_last_id_v1', id);
+      pins.prefs.setString('m5_last_name_v1', name);
+    };
     final ports = pins.prefs.getString('m5_ports_v1');
     if (ports != null) M5Ports.fromJson(jsonDecode(ports) as Map<String, dynamic>);
   }
