@@ -28,11 +28,11 @@ class AppState extends ChangeNotifier {
 
   /// הגדרות רובוט M5 נשמרות במכשיר. תנועה פיזית תמיד מתחילה כבויה.
   void loadM5() {
-    final raw = pins.prefs.getString('m5_config_v1');
+    final raw = pins.prefs.getString('m5_config_v2');
     if (raw != null) m5.config = M5MotorConfig.fromJson(jsonDecode(raw) as Map<String, dynamic>);
   }
 
-  Future<void> saveM5() => pins.prefs.setString('m5_config_v1', jsonEncode(m5.config.toJson()));
+  Future<void> saveM5() => pins.prefs.setString('m5_config_v2', jsonEncode(m5.config.toJson()));
 
   // ---------- עיצוב בהיר/כהה ----------
   void loadTheme() => RK.light = pins.prefs.getBool('light_theme_v1') ?? false;

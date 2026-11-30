@@ -17,6 +17,8 @@ import '../vision/camera_rules.dart';
 import '../vision/cards.dart';
 import '../vision/vision_hub.dart';
 import 'cards_screen.dart';
+import 'connect_screen.dart';
+import 'm5_settings.dart';
 import 'humanoid_painter.dart';
 import 'rules_screen.dart';
 import 'theme.dart';
@@ -252,7 +254,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
           await app.m5.turn(1, maxDuration: _m5Pulse);
       }
     } on PendingHardwareVerification {
-      _m5Note ??= 'הבקר מחובר, אבל תנועה פיזית כבויה. מדליקים אותה בלוח הניהול (קוד מנהל) ← "תנועה פיזית". הרובוט על המסך מראה מה היה קורה.';
+      _m5Note ??= 'הבקר מחובר, אבל "הרובוט האמיתי זז" כבוי. לוחצים "להפעיל רובוט" למעלה.';
     } catch (e) {
       _m5Note = 'הרובוט החזיר שגיאה: $e';
     }
@@ -371,7 +373,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
           await app.m5.stop();
       }
     } on PendingHardwareVerification {
-      _m5Note ??= 'הבקר מחובר, אבל תנועה פיזית כבויה. מדליקים אותה בלוח הניהול אחרי בדיקה.';
+      _m5Note ??= 'הבקר מחובר, אבל "הרובוט האמיתי זז" כבוי. לוחצים "להפעיל רובוט" למעלה.';
     } catch (_) {}
   }
 
@@ -379,7 +381,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     try {
       await app.m5.drive(1, maxDuration: const Duration(milliseconds: 700));
     } on PendingHardwareVerification {
-      _m5Note ??= 'הבקר מחובר, אבל תנועה פיזית כבויה. מדליקים אותה בלוח הניהול אחרי בדיקה.';
+      _m5Note ??= 'הבקר מחובר, אבל "הרובוט האמיתי זז" כבוי. לוחצים "להפעיל רובוט" למעלה.';
     } catch (_) {}
   }
 
@@ -658,6 +660,21 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
                 icon: const Icon(Icons.style),
                 label: const Text('אילו כרטיסים הרובוט מכיר? · הדפסה'),
               ),
+            ),
+          if (widget.useM5)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+              child: Row(children: [
+                const Expanded(child: M5SpeedSlider(compact: true)),
+                if (!app.m5.motionEnabled)
+                  TextButton(
+                    onPressed: () async {
+                      await Navigator.push(context, MaterialPageRoute(builder: (_) => const ConnectScreen()));
+                      if (mounted) setState(() => _m5Note = null);
+                    },
+                    child: const Text('להפעיל רובוט'),
+                  ),
+              ]),
             ),
           if (_m5Note != null) _Banner(_m5Note!),
           // סטטוס: מה המצלמה רואה

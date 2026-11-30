@@ -67,7 +67,7 @@ void main() {
   });
 
   test('הגדרות מנועים: הגבלת מהירות, היפוך והחלפת יציאות', () {
-    final c = M5MotorConfig(speed: 100);
+    final c = M5MotorConfig(speed: 100, invertRight: false);
     expect(c.toPorts(1, 1), (60, 60)); // מוגבל ל-60
     c.speed = 30;
     expect(c.toPorts(1, -1), (30, -30));
@@ -78,11 +78,18 @@ void main() {
   });
 
   test('לא שולחים מהירות חלשה מדי', () {
-    final c = M5MotorConfig(speed: 40);
+    final c = M5MotorConfig(speed: 40, invertRight: false);
     expect(c.toPorts(0.3, 0.3), (20, 20)); // 12 עולה ל-20
     expect(c.toPorts(-0.1, 0), (-20, 0));
     expect(c.toPorts(1, 1), (40, 40));
     expect(M5MotorConfig().speed, 40);
+  });
+
+  test('ברירת מחדל: מנועים מנוגדים — קדימה = M1 ו-M2 הפוכים, פנייה = אותו כיוון', () {
+    final c = M5MotorConfig(speed: 40);
+    expect(c.toPorts(1, 1), (40, -40));
+    expect(c.toPorts(1, -1), (40, 40));
+    expect(M5MotorConfig.fromJson({}).invertRight, isTrue);
   });
 
   test('צבעי LED', () {

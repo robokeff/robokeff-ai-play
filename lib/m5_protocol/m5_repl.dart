@@ -121,12 +121,13 @@ class ReplResult {
 /// הגדרות מנועים — כיוון ההרכבה משתנה מרובוט לרובוט.
 class M5MotorConfig {
   int leftPort; // 1 = M1
+  /// ברובוט M5 המנועים מורכבים במראה: כדי לנסוע קדימה הם מסתובבים בכיוונים מנוגדים.
   bool invertLeft, invertRight;
   int speed; // 0..100
   static const maxSpeed = 60;
   Duration pulse;
 
-  M5MotorConfig({this.leftPort = 1, this.invertLeft = false, this.invertRight = false, this.speed = 40, this.pulse = const Duration(milliseconds: 1200)});
+  M5MotorConfig({this.leftPort = 1, this.invertLeft = false, this.invertRight = true, this.speed = 40, this.pulse = const Duration(milliseconds: 1200)});
 
   /// מתחת למהירות הזו המנועים לרוב לא מצליחים להזיז את הרובוט.
   static const minEffective = 20;
@@ -153,7 +154,7 @@ class M5MotorConfig {
   static M5MotorConfig fromJson(Map<String, dynamic> j) => M5MotorConfig(
         leftPort: j['leftPort'] as int? ?? 1,
         invertLeft: j['invertLeft'] as bool? ?? false,
-        invertRight: j['invertRight'] as bool? ?? false,
+        invertRight: j['invertRight'] as bool? ?? true,
         speed: j['speed'] as int? ?? 40,
       );
 }

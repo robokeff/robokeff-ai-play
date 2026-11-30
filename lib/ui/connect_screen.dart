@@ -8,6 +8,7 @@ import 'package:permission_handler/permission_handler.dart';
 import '../main.dart';
 import '../robot_transport/robot_controller.dart';
 import 'hand_magic_screen.dart';
+import 'm5_settings.dart';
 import 'theme.dart';
 
 /// חיבור לבקר M5: סריקה, בחירה, אימות זהות.
@@ -152,11 +153,15 @@ class _ConnectScreenState extends State<ConnectScreen> {
             const SizedBox(height: 10),
             OutlinedButton(onPressed: () => app.m5.disconnect(), child: const Text('ניתוק')),
             const SizedBox(height: 20),
-            const Text('בדיקות — הרימו את הרובוט, גלגלים באוויר', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+            const Text('הגדרות נסיעה', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            M5DriveSettings(onChanged: () => setState(() {})),
+            const SizedBox(height: 16),
+            const Text('בדיקות — בפעם הראשונה הרימו את הרובוט, גלגלים באוויר', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
             if (!app.m5.motionEnabled)
               Padding(
-                padding: EdgeInsets.only(top: 6),
-                child: Text('בדיקות מנועים זמינות אחרי הפעלת "תנועה פיזית" בלוח הניהול.', style: TextStyle(color: RK.accentText)),
+                padding: const EdgeInsets.only(top: 6),
+                child: Text('כדי שהמנועים יזוזו — הפעילו למעלה "הרובוט האמיתי זז".', style: TextStyle(color: RK.accentText)),
               ),
             const SizedBox(height: 10),
             Wrap(spacing: 8, runSpacing: 8, children: [
@@ -211,8 +216,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(color: RK.warnBg, borderRadius: BorderRadius.circular(14)),
             child: const Text(
-              'הפקודות נלקחו מקוד האתר "מתכנתים בכיף" ועוד לא נבדקו על בקר אמיתי. תנועה פיזית כבויה עד שמדליקים אותה בלוח הניהול. '
-              'בזמן בדיקות — הרימו את הרובוט כך שהגלגלים באוויר. כל פקודת תנועה נעצרת לבד בבקר אחרי עד 2 שניות.',
+              'הרובוט האמיתי זז רק אחרי שמפעילים את "הרובוט האמיתי זז" בהגדרות הנסיעה. '
+              'כל פקודת תנועה נעצרת לבד בבקר אחרי עד 2 שניות, והכפתור האדום עוצר מיד.',
               style: TextStyle(fontSize: 14),
             ),
           ),

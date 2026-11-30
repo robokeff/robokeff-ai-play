@@ -287,7 +287,7 @@ class M5BleController extends RobotController {
   // ================= פקודות =================
 
   void _requireMotion() {
-    if (!motionEnabled) throw PendingHardwareVerification('תנועה פיזית כבויה — מדליקים בלוח הניהול אחרי בדיקה');
+    if (!motionEnabled) throw PendingHardwareVerification('"הרובוט האמיתי זז" כבוי — מפעילים אותו במסך החיבור');
   }
 
   Duration _bounded(Duration d) => d > const Duration(seconds: 2) ? const Duration(seconds: 2) : d;

@@ -6,6 +6,7 @@ import '../gesture_rules/gesture.dart';
 import '../main.dart';
 import 'connect_screen.dart';
 import 'login_screen.dart' show askName, PinScreen;
+import 'm5_settings.dart';
 import 'pin_pad.dart';
 import 'theme.dart';
 import 'welcome_screen.dart' show checkForUpdate, shareApp;
@@ -122,20 +123,7 @@ class _AdminScreenState extends State<AdminScreen> {
     if (done && mounted) _snack('קוד המנהל עודכן');
   }
 
-  Future<void> _toggleMotion(bool v) async {
-    if (v) {
-      final ok = await _confirm(
-        'להפעיל תנועה פיזית?',
-        'הפקודות נלקחו מקוד האתר ועוד לא נבדקו על רובוט אמיתי.\n\n'
-            '• הרימו את הרובוט כך שהגלגלים באוויר\n'
-            '• בדקו עצירה ונתק Bluetooth לפני שמניחים על הרצפה\n'
-            '• מבוגר ליד הרובוט בזמן הבדיקה',
-        ok: 'הבנתי, להפעיל',
-      );
-      if (!ok) return;
-    }
-    setState(() => app.m5.motionEnabled = v);
-  }
+
 
   Widget _section(String t) => Padding(
         padding: const EdgeInsets.only(top: 24, bottom: 8),
@@ -262,52 +250,7 @@ class _AdminScreenState extends State<AdminScreen> {
           ),
 
           _section('רובוט M5'),
-          Card(
-            color: RK.navy,
-            child: Column(children: [
-              SwitchListTile(
-                title: const Text('תנועה פיזית (ניסיוני)'),
-                subtitle: const Text('כבוי = הרובוט האמיתי לא זז, רק הרובוט במסך'),
-                value: app.m5.motionEnabled,
-                onChanged: _toggleMotion,
-              ),
-              ListTile(
-                title: Text('מהירות: ${cfg.speed}'),
-                subtitle: Slider(
-                  min: 15,
-                  max: 60,
-                  divisions: 9,
-                  value: cfg.speed.toDouble().clamp(15, 60),
-                  onChanged: (v) => setState(() => cfg.speed = v.round()),
-                  onChangeEnd: (_) => app.saveM5(),
-                ),
-              ),
-              SwitchListTile(
-                title: const Text('גלגל שמאל על M2 (במקום M1)'),
-                value: cfg.leftPort == 2,
-                onChanged: (v) {
-                  setState(() => cfg.leftPort = v ? 2 : 1);
-                  app.saveM5();
-                },
-              ),
-              SwitchListTile(
-                title: const Text('להפוך כיוון גלגל שמאל'),
-                value: cfg.invertLeft,
-                onChanged: (v) {
-                  setState(() => cfg.invertLeft = v);
-                  app.saveM5();
-                },
-              ),
-              SwitchListTile(
-                title: const Text('להפוך כיוון גלגל ימין'),
-                value: cfg.invertRight,
-                onChanged: (v) {
-                  setState(() => cfg.invertRight = v);
-                  app.saveM5();
-                },
-              ),
-            ]),
-          ),
+          M5DriveSettings(onChanged: () => setState(() {})),
           const SizedBox(height: 8),
           OutlinedButton.icon(
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ConnectScreen())),
