@@ -72,3 +72,54 @@ jobs:
             Aikeff-${{ github.run_number }}-arm64.apk
             Aikeff-${{ github.run_number }}-arm32.apk
           make_latest: true
+
+  smoke-test:
+    name: Launch test on Android emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Create Android platform files
+        run: |
+          flutter create --platforms=android --org il.co.robokeff --project-name robokeff_ai_play .
+          rm -f test/widget_test.dart
+          python3 tool/patch_android.py .
+      - run: flutter pub get
+      - name: Build release APK for the emulator (x86_64)
+        run: |
+          flutter build apk --release --target-platform android-x64
+          cp build/app/outputs/flutter-apk/app-release.apk app.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          script: sh tool/smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-test
+          path: |
+            logcat.txt
+            crash.txt
+            result.txt
+            screen.png
+      - name: Fail if the app died
+        run: grep -q APP_ALIVE result.txt

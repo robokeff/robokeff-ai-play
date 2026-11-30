@@ -50,6 +50,10 @@ android {''', 1)
     buildTypes {''', 1)
     s = s.replace('signingConfig = signingConfigs.getByName("debug")',
                   'signingConfig = if (keystorePropertiesFile.exists()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")', 1)
+# R8 shrinking breaks MediaPipe/ML Kit native bindings (JNI looks classes up by name) — keep everything.
+if 'isMinifyEnabled = false' not in s:
+    s = s.replace('signingConfig = if (keystorePropertiesFile.exists())',
+                  'isMinifyEnabled = false\n            isShrinkResources = false\n            signingConfig = if (keystorePropertiesFile.exists())', 1)
 g.write_text(s, encoding='utf-8')
 import shutil
 for d in ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']:

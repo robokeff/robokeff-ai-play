@@ -37,11 +37,47 @@ late AppState app;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
-  app = AppState(await PinStore.open());
-  app.loadM5();
-  await app.pins.countAppOpen();
-  runApp(const RobokeffApp());
+  // שגיאה בבנייה של מסך → הודעה ברורה במקום מסך אפור
+  ErrorWidget.builder = (details) => Material(
+        color: const Color(0xFF0B1530),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Center(
+            child: Text('אופס, משהו השתבש.\n\n${details.exceptionAsString()}',
+                textDirection: TextDirection.rtl, style: const TextStyle(color: Colors.white, fontSize: 14)),
+          ),
+        ),
+      );
+  try {
+    await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    app = AppState(await PinStore.open());
+    try {
+      app.loadM5();
+    } catch (_) {}
+    await app.pins.countAppOpen();
+    runApp(const RobokeffApp());
+  } catch (e, st) {
+    runApp(_StartupError('$e\n$st'));
+  }
+}
+
+class _StartupError extends StatelessWidget {
+  final String error;
+  const _StartupError(this.error);
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(
+          backgroundColor: const Color(0xFF0B1530),
+          body: SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: SelectableText('Aikeff לא הצליחה להיפתח. שלחו צילום מסך של ההודעה הזו:\n\n$error',
+                  textDirection: TextDirection.rtl, style: const TextStyle(color: Colors.white, fontSize: 14)),
+            ),
+          ),
+        ),
+      );
 }
 
 class RobokeffApp extends StatelessWidget {
