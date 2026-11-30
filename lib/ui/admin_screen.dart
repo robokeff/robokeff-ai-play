@@ -27,6 +27,7 @@ class _AdminScreenState extends State<AdminScreen> {
   };
   static const _cmdNames = {
     RobotCommand.forward: 'קדימה',
+    RobotCommand.backward: 'אחורה',
     RobotCommand.stop: 'עצור',
     RobotCommand.turnLeft: 'פנייה שמאלה',
     RobotCommand.turnRight: 'פנייה ימינה',

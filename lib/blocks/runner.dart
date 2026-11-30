@@ -13,6 +13,9 @@ abstract class BlockHost {
   /// ציור על המסך לזמן מוגבל (ברירת מחדל: רק ממתינים).
   Future<void> drawing(LedDrawing d, double seconds) => delay(Duration(milliseconds: (seconds * 1000).round()));
 
+  /// טקסט על מסך הבקר (ברירת מחדל: ממתינים כזמן ההצגה).
+  Future<void> text(String t, bool scrolling, double seconds) => delay(Duration(milliseconds: (seconds * 1000).round()));
+
   /// מנגינה (ברירת מחדל: רק ממתינים את אורך המנגינה).
   Future<void> melody(Melody m) => delay(Duration(milliseconds: (m.totalSeconds * 1000).round()));
 }
@@ -111,6 +114,8 @@ class BlockRunner {
       case BlockType.melody:
         final m = b.melody;
         if (m != null) await host.melody(m);
+      case BlockType.text:
+        await host.text(b.text, b.scrolling, b.showSeconds.clamp(0.05, 5).toDouble());
       case BlockType.waitUntil:
         while (!await test(b)) {
           _guard();

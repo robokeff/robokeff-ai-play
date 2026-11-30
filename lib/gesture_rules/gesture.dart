@@ -4,7 +4,7 @@ import 'dart:math' as math;
 enum Gesture { none, openHand, fist, handLeft, handRight }
 
 /// פקודות לרובוט. אין תלות בפרוטוקול BLE.
-enum RobotCommand { forward, stop, turnLeft, turnRight }
+enum RobotCommand { forward, backward, stop, turnLeft, turnRight }
 
 /// נקודת ציון מנורמלת (0..1) כמו ב-MediaPipe.
 class Pt {

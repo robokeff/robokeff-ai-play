@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../game_engine/actions.dart';
 import '../gesture_rules/gesture.dart';
+import '../media/hebrew_display.dart';
 import '../media/led_drawing.dart';
 import '../media/melody.dart';
 
@@ -19,6 +20,7 @@ enum BlockType {
   waitUntil, // לחכות עד ש…
   drawing, // ציור על מסך הלד
   melody, // מנגינה
+  text, // טקסט על מסך הבקר (עברית/אנגלית)
 }
 
 enum SensorKind { distance, tiltX, tiltY, color, touchLeft, touchRight }
@@ -53,6 +55,8 @@ class Block {
   LedDrawing? drawing;
   double showSeconds;
   Melody? melody;
+  String text;
+  bool scrolling;
 
   Block(this.type,
       {this.action = RobotAction.wave,
@@ -67,7 +71,9 @@ class Block {
       List<Block>? elseBody,
       this.drawing,
       this.showSeconds = 1,
-      this.melody})
+      this.melody,
+      this.text = 'שלום',
+      this.scrolling = false})
       : body = body ?? [],
         elseBody = elseBody ?? [];
 
@@ -83,6 +89,7 @@ class Block {
         if (type == BlockType.ifSensor || type == BlockType.waitUntil) ...{'sn': sensor.name, 'c': cmp.name, 'v': value},
         if (type == BlockType.drawing && drawing != null) ...{'d': drawing!.toJson(), 'ds': showSeconds},
         if (type == BlockType.melody && melody != null) 'ml': melody!.toJson(),
+        if (type == BlockType.text) ...{'tx': text, 'sc': scrolling, 'ds': showSeconds},
         if (body.isNotEmpty) 'b': body.map((b) => b.toJson()).toList(),
         if (elseBody.isNotEmpty) 'e': elseBody.map((b) => b.toJson()).toList(),
       };
@@ -105,6 +112,8 @@ class Block {
         drawing: j['d'] == null ? null : _try(() => LedDrawing.fromJson(j['d'] as Map<String, dynamic>)),
         showSeconds: (j['ds'] as num?)?.toDouble() ?? 1,
         melody: j['ml'] == null ? null : _try(() => Melody.fromJson(j['ml'] as Map<String, dynamic>)),
+        text: j['tx']?.toString() ?? 'שלום',
+        scrolling: j['sc'] == true,
       );
 
   static T? _try<T>(T Function() f) {
@@ -122,6 +131,7 @@ const ledNames = {0: 'כבוי', 1: 'אדום', 2: 'ירוק', 3: 'כחול', 4:
 
 const motorNames = {
   RobotCommand.forward: 'נסיעה קדימה',
+  RobotCommand.backward: 'נסיעה אחורה',
   RobotCommand.turnLeft: 'פנייה שמאלה',
   RobotCommand.turnRight: 'פנייה ימינה',
   RobotCommand.stop: 'עצור',
@@ -147,6 +157,7 @@ String describe(Block b) => switch (b.type) {
       BlockType.waitUntil => '⏳ חכה עד ש${conditionText(b)}',
       BlockType.drawing => '🖼 ציור: ${b.drawing?.name ?? '—'} · ${b.showSeconds % 1 == 0 ? b.showSeconds.toInt() : b.showSeconds} ש׳',
       BlockType.melody => '🎵 מנגינה: ${b.melody?.name ?? '—'}',
+      BlockType.text => '🔤 על המסך: "${b.text}"${HebrewDisplay.hasHebrew(b.text) ? (b.scrolling ? ' (נע)' : '') : ''}',
     };
 
 class BlockProgram {

@@ -54,6 +54,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
   Color _robotColor = RK.blue;
   BallInfo? _ball;
   Rect? _faceBox;
+  Map<String, Pt>? _pose;
   int? _lastLed;
   double _camScale = 0.42; // חלק מרוחב המסך
   bool _camOpen = true;
@@ -109,13 +110,25 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
         }
         _ball = _mode == CameraMode.ball ? r.ball : null;
         _faceBox = (_mode == CameraMode.face || _mode == CameraMode.expressions) ? r.faceBox : null;
+        _pose = (_mode == CameraMode.pose || _mode == CameraMode.jump) ? r.pose : null;
         if (_mode == CameraMode.color && r.shownColor != null) _paintRobot(r.shownColor!);
         // הדמות מחקה ידיים (מצב גוף) וראש (מצב פנים)
         human.mimicL = _figure && _mode == CameraMode.pose ? r.armL : null;
         human.mimicR = _figure && _mode == CameraMode.pose ? r.armR : null;
         human.mimicHead = _figure && _mode == CameraMode.face ? r.headTilt : null;
-        if (r.card != null) _runCard(r.card!);
-        _gesture = r.gesture;
+        final custom = r.card != null ? app.cardActions[r.card!.code] : null;
+        if (r.card != null) {
+          if (widget.useM5 && app.showCardNames) app.m5.showText(r.card!.name, seconds: 0.25).catchError((_) {});
+          if (custom != null && custom.isNotEmpty) {
+            _runActions(custom, r.card!.name); // הפעולות שהילד קבע לכרטיס
+          } else if (r.card!.isProgram) {
+            _runCard(r.card!);
+          }
+        }
+        // כרטיס עם פעולות מותאמות — לא מפעילים את התנועה הרגילה שלו
+        final hasCustom = _mode == CameraMode.cards && _lastCardCode != null && (app.cardActions[_lastCardCode!]?.isNotEmpty ?? false);
+        if (r.card != null) _lastCardCode = r.card!.code;
+        _gesture = hasCustom ? Gesture.none : r.gesture;
         if (_programRunning) return; // תוכנית רצה — לא מערבבים
         _feed(_gesture);
       });
@@ -206,6 +219,8 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
       switch (cmd) {
         case RobotCommand.forward:
           human.walk(0, max: d);
+        case RobotCommand.backward:
+          human.walkBack(max: d);
         case RobotCommand.stop:
           human.stand();
         case RobotCommand.turnLeft:
@@ -219,6 +234,8 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     switch (cmd) {
       case RobotCommand.forward:
         robot.drive(0.8, maxDuration: d);
+      case RobotCommand.backward:
+        robot.drive(-0.8, maxDuration: d);
       case RobotCommand.stop:
         robot.stop();
       case RobotCommand.turnLeft:
@@ -246,6 +263,8 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
       switch (cmd) {
         case RobotCommand.forward:
           await app.m5.drive(1, maxDuration: _m5Pulse);
+        case RobotCommand.backward:
+          await app.m5.drive(-1, maxDuration: _m5Pulse);
         case RobotCommand.stop:
           await app.m5.stop();
         case RobotCommand.turnLeft:
@@ -261,6 +280,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
   }
 
   bool _programRunning = false;
+  String? _lastCardCode;
   int _programToken = 0;
 
   /// מריץ תוכנית של כרטיס על הרובוט הווירטואלי ועל M5. עצירת חירום מבטלת.
@@ -282,6 +302,8 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
         switch (step.cmd) {
           case RobotCommand.forward:
             human.walk(0, max: d);
+          case RobotCommand.backward:
+            human.walkBack(max: d);
           case RobotCommand.turnLeft:
             human.walk(-1, max: d);
           case RobotCommand.turnRight:
@@ -296,6 +318,8 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
       switch (step.cmd) {
         case RobotCommand.forward:
           robot.drive(step.speed, maxDuration: d);
+        case RobotCommand.backward:
+          robot.drive(-step.speed, maxDuration: d);
         case RobotCommand.turnLeft:
           robot.turn(-step.speed, maxDuration: d);
         case RobotCommand.turnRight:
@@ -342,6 +366,8 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
           switch (st.cmd) {
             case RobotCommand.forward:
               robot.drive(st.speed, maxDuration: d);
+            case RobotCommand.backward:
+              robot.drive(-st.speed, maxDuration: d);
             case RobotCommand.turnLeft:
               robot.turn(-st.speed, maxDuration: d);
             case RobotCommand.turnRight:
@@ -365,6 +391,8 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
       switch (step.cmd) {
         case RobotCommand.forward:
           await app.m5.drive(step.speed, maxDuration: d);
+        case RobotCommand.backward:
+          await app.m5.drive(-step.speed, maxDuration: d);
         case RobotCommand.turnLeft:
           await app.m5.turn(-step.speed, maxDuration: d);
         case RobotCommand.turnRight:
@@ -395,6 +423,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     _fired = Gesture.none;
     _ball = null;
     _faceBox = null;
+    _pose = null;
     if (m != CameraMode.color) _robotColor = RK.blue;
     if (widget.useM5) _sendToM5(RobotCommand.stop);
     setState(() {
@@ -520,7 +549,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
                           textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: Colors.white)),
                     ),
                   ),
-                CustomPaint(painter: _HandPainter(_hand, mirrored: tracker.frontCamera, face: _faceBox)),
+                CustomPaint(painter: _HandPainter(_hand, mirrored: tracker.frontCamera, face: _faceBox, pose: _pose)),
                 // ידית שינוי גודל: גוררים את הפינה
                 Positioned(
                   right: 0,
@@ -711,6 +740,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
               _SimBtn(Icons.arrow_forward, 'ימינה', () => _simulate(Gesture.handRight)),
               _SimBtn(Icons.arrow_upward, 'קדימה', () => _simulate(Gesture.openHand)),
               _SimBtn(Icons.arrow_back, 'שמאלה', () => _simulate(Gesture.handLeft)),
+              _SimBtn(Icons.arrow_downward, 'אחורה', () => _runActions([RobotAction.backward], 'אחורה')),
               const SizedBox(width: 8),
               Expanded(
                 flex: 2,
@@ -793,7 +823,12 @@ class _HandPainter extends CustomPainter {
   final List<Pt>? hand;
   final bool mirrored;
   final Rect? face;
-  _HandPainter(this.hand, {required this.mirrored, this.face});
+  final Map<String, Pt>? pose;
+  _HandPainter(this.hand, {required this.mirrored, this.face, this.pose});
+  static const _poseBones = [
+    ['ls', 'rs'], ['ls', 'le'], ['le', 'lw'], ['rs', 're'], ['re', 'rw'], ['ls', 'lh'], ['rs', 'rh'], ['lh', 'rh'],
+    ['lh', 'lk'], ['lk', 'la'], ['rh', 'rk'], ['rk', 'ra'],
+  ];
   static const _bones = [
     [0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12],
     [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [0, 17], [17, 18], [18, 19], [19, 20],
@@ -810,6 +845,24 @@ class _HandPainter extends CustomPainter {
             ..color = RK.green
             ..style = PaintingStyle.stroke
             ..strokeWidth = 3);
+    }
+    final ps = pose;
+    if (ps != null && ps.isNotEmpty) {
+      Offset q(Pt p) => Offset(p.x * size.width, p.y * size.height);
+      final bone = Paint()
+        ..color = RK.orange
+        ..strokeWidth = 5
+        ..strokeCap = StrokeCap.round;
+      for (final b in _poseBones) {
+        final a = ps[b[0]], c = ps[b[1]];
+        if (a != null && c != null) canvas.drawLine(q(a), q(c), bone);
+      }
+      final joint = Paint()..color = RK.sky;
+      for (final p in ps.values) {
+        canvas.drawCircle(q(p), 6, joint);
+      }
+      final nose = ps['nose'];
+      if (nose != null) canvas.drawCircle(q(nose), 14, Paint()..color = RK.green..style = PaintingStyle.stroke..strokeWidth = 3);
     }
     final h = hand;
     if (h == null || h.length < 21) return;

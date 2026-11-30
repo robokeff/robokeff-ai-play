@@ -55,6 +55,33 @@ class AppState extends ChangeNotifier {
   }
   Future<void> saveRules(Player? p, RuleSet r) => pins.prefs.setString('rules_v1_${p?.id ?? 'guest'}', r.encode());
 
+  // ---------- פעולות מותאמות לכרטיסים ----------
+  Map<String, List<RobotAction>> get cardActions {
+    try {
+      final m = jsonDecode(pins.prefs.getString('card_actions_v1') ?? '{}') as Map<String, dynamic>;
+      return {
+        for (final e in m.entries)
+          e.key: (e.value as List).map((n) => RobotAction.values.where((a) => a.name == n).firstOrNull).whereType<RobotAction>().toList(),
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> setCardActions(String code, List<RobotAction>? actions) {
+    final all = cardActions;
+    if (actions == null || actions.isEmpty) {
+      all.remove(code);
+    } else {
+      all[code] = actions.take(6).toList();
+    }
+    return pins.prefs.setString('card_actions_v1', jsonEncode({for (final e in all.entries) e.key: e.value.map((a) => a.name).toList()}));
+  }
+
+  /// להציג את שם הכרטיס על מסך הבקר כשהוא מזוהה.
+  bool get showCardNames => pins.prefs.getBool('card_names_on_m5_v1') ?? true;
+  Future<void> setShowCardNames(bool v) => pins.prefs.setBool('card_names_on_m5_v1', v);
+
   // ---------- סוג הרובוט במסך: רכב או דמות ----------
   bool get humanoid => pins.prefs.getBool('figure_humanoid_v1') ?? true;
   Future<void> setHumanoid(bool v) => pins.prefs.setBool('figure_humanoid_v1', v);

@@ -161,6 +161,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
             const M5LedPanel(),
             const SizedBox(height: 12),
             const M5SensorPanel(),
+            const SizedBox(height: 12),
+            const M5TextPanel(),
             const SizedBox(height: 16),
             const Text('בדיקות — בפעם הראשונה הרימו את הרובוט, גלגלים באוויר', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
             if (!app.m5.motionEnabled)
@@ -175,12 +177,13 @@ class _ConnectScreenState extends State<ConnectScreen> {
               _T('M2 קדימה 1ש', () => app.m5.testMotor(2, app.m5.config.speed)),
               _T('M2 אחורה 1ש', () => app.m5.testMotor(2, -app.m5.config.speed)),
               _T('נסיעה קדימה', () => app.m5.drive(1)),
+              _T('נסיעה אחורה', () => app.m5.drive(-1)),
               _T('פנייה ימינה', () => app.m5.turn(1)),
               _T('פנייה שמאלה', () => app.m5.turn(-1)),
               _T('LED ירוק', () => app.m5.setLight(0, 255, 0)),
               _T('LED כבוי', () => app.m5.setLight(0, 0, 0)),
               _T('צפצוף', () => app.m5.playSound(1047)),
-              _T('טקסט במסך', () => app.m5.showText('Aikeff')),
+              _T('שלום על המסך', () => app.m5.showText('שלום')),
               _T('מרחק', () async {
                 final v = await app.m5.readDistance();
                 _result = 'מרחק: ${v ?? 'לא התקבל'}';

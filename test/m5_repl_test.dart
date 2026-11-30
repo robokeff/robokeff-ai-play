@@ -68,7 +68,8 @@ void main() {
 
   test('הגדרות מנועים: הגבלת מהירות, היפוך והחלפת יציאות', () {
     final c = M5MotorConfig(speed: 100, invertRight: false);
-    expect(c.toPorts(1, 1), (60, 60)); // מוגבל ל-60
+    expect(c.toPorts(1, 1), (100, 100)); // עד 100
+    expect(M5MotorConfig(speed: 150, invertRight: false).toPorts(1, 1), (100, 100)); // מוגבל ל-100
     c.speed = 30;
     expect(c.toPorts(1, -1), (30, -30));
     c.invertLeft = true;

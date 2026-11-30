@@ -106,17 +106,17 @@ class M5SpeedSlider extends StatefulWidget {
 }
 
 class _M5SpeedSliderState extends State<M5SpeedSlider> {
-  static String label(int s) => s <= 25 ? 'לאט' : (s <= 45 ? 'רגיל' : 'מהר');
+  static String label(int s) => s <= 35 ? 'לאט' : (s <= 65 ? 'רגיל' : 'מהר');
 
   @override
   Widget build(BuildContext context) {
     final cfg = app.m5.config;
     final slider = Slider(
       min: 15,
-      max: 60,
-      divisions: 9,
+      max: 100,
+      divisions: 17,
       label: '${cfg.speed}',
-      value: cfg.speed.toDouble().clamp(15, 60),
+      value: cfg.speed.toDouble().clamp(15, 100),
       onChanged: (v) => setState(() => cfg.speed = v.round()),
       onChangeEnd: (_) {
         app.saveM5();

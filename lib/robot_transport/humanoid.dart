@@ -9,6 +9,7 @@ class Humanoid {
   double x = 0.5;
   int facing = 1;
   bool walking = false;
+  bool backwards = false; // הולכת אחורה בלי להסתובב
   DateTime? _walkUntil;
 
   /// זוויות ברדיאנים מהמצב "יד למטה" (0) עד "יד למעלה" (π).
@@ -34,12 +35,20 @@ class Humanoid {
 
   /// הולכת לכיוון [dir] (-1 שמאלה, 1 ימינה, 0 = לכיוון הפנים) לזמן מוגבל.
   void walk(int dir, {Duration max = const Duration(milliseconds: 1200)}) {
+    backwards = false;
     if (dir != 0) facing = dir;
     walking = true;
     _walkUntil = DateTime.now().add(max);
   }
 
+  /// הליכה אחורה — הפנים נשארות לאותו כיוון.
+  void walkBack({Duration max = const Duration(milliseconds: 1200)}) {
+    walk(0, max: max);
+    backwards = true;
+  }
+
   void stand() {
+    backwards = false;
     walking = false;
     _walkUntil = null;
   }
@@ -48,6 +57,8 @@ class Humanoid {
     switch (a) {
       case RobotAction.forward:
         walk(0, max: Duration(milliseconds: actionInfo[a]!.ms));
+      case RobotAction.backward:
+        walkBack(max: Duration(milliseconds: actionInfo[a]!.ms));
       case RobotAction.left:
         walk(-1, max: Duration(milliseconds: actionInfo[a]!.ms));
       case RobotAction.right:
@@ -80,11 +91,15 @@ class Humanoid {
     if (until != null && t.isAfter(until)) stand();
 
     if (walking) {
-      x += facing * speed * s;
+      x += (backwards ? -facing : facing) * speed * (backwards ? 0.6 : 1) * s;
       legPhase += s * 9;
       if (x > maxX || x < minX) {
         x = x.clamp(minX, maxX).toDouble();
-        facing = -facing; // מסתובבת וחוזרת פנימה
+        if (backwards) {
+          stand(); // אחורה עד הקיר — עוצרת
+        } else {
+          facing = -facing; // מסתובבת וחוזרת פנימה
+        }
         turnsAtEdge++;
         event = 'edge';
       }

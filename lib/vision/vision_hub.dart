@@ -24,6 +24,7 @@ class VisionResult {
   final BallInfo? ball; // כדור שזוהה (מיקום, גודל וצבע)
   final int? shownColor; // הצבע שמראים למצלמה (ARGB) — הרובוט נצבע בו
   final Rect? faceBox; // מסגרת הפנים (0..1, כמו שרואים על המסך)
+  final Map<String, Pt>? pose; // נקודות הגוף (0..1, כמו שרואים על המסך)
   const VisionResult(this.gesture,
       {this.hand,
       this.detail = '',
@@ -34,7 +35,8 @@ class VisionResult {
       this.headTilt,
       this.ball,
       this.shownColor,
-      this.faceBox});
+      this.faceBox,
+      this.pose});
 }
 
 /// מצלמה אחת לכל המצבים. הכול על המכשיר — אין שמירה ואין שליחה של תמונות.
@@ -130,6 +132,7 @@ class VisionHub {
           } else {
             final p = poses.first.landmarks;
             Pt? pt(PoseLandmarkType t) => p[t] == null ? null : Pt(p[t]!.x, p[t]!.y);
+            final screenPose = _normPose(p, image, c);
             final ls = pt(PoseLandmarkType.leftShoulder), rs = pt(PoseLandmarkType.rightShoulder);
             if (mode == CameraMode.pose) {
               final lw = pt(PoseLandmarkType.leftWrist), rw = pt(PoseLandmarkType.rightWrist);
@@ -138,12 +141,13 @@ class VisionHub {
                 detail: 'רואים גוף',
                 armL: armAngle(ls, lw),
                 armR: armAngle(rs, rw),
+                pose: screenPose,
               ));
             } else {
               final lh = pt(PoseLandmarkType.leftHip), rh = pt(PoseLandmarkType.rightHip);
               if (ls != null && rs != null && lh != null && rh != null) {
                 final jumped = jump.update(hipY: (lh.y + rh.y) / 2, shoulderWidth: (ls.x - rs.x).abs());
-                _out.add(VisionResult(jumped ? Gesture.openHand : Gesture.none, detail: 'קפיצות: ${jump.jumps}', jumped: jumped));
+                _out.add(VisionResult(jumped ? Gesture.openHand : Gesture.none, detail: 'קפיצות: ${jump.jumps}', jumped: jumped, pose: screenPose));
               }
             }
           }
@@ -156,14 +160,12 @@ class VisionHub {
             _out.add(const VisionResult(Gesture.none, detail: 'מחפשים כרטיס'));
           } else if (card == null) {
             _out.add(const VisionResult(Gesture.none, detail: 'זה לא כרטיס Robokeff'));
-          } else if (!card.isProgram) {
-            _out.add(VisionResult(card.gesture!, detail: card.name));
           } else {
-            // תוכנית: מפעילים פעם אחת; אותו כרטיס שוב רק אחרי שהוא יצא מהתמונה או אחרי 4 שניות
+            // כרטיס חדש מופיע פעם אחת; אותו כרטיס שוב רק אחרי שהוא יצא מהתמונה או אחרי 4 שניות
             final fresh = card.code != _lastCard || now.difference(_lastCardAt).inSeconds >= 4;
             _lastCard = card.code;
             _lastCardAt = now;
-            _out.add(VisionResult(Gesture.none, detail: '${card.name}: ${card.action}', card: fresh ? card : null));
+            _out.add(VisionResult(card.isProgram ? Gesture.none : card.gesture!, detail: '${card.name}: ${card.action}', card: fresh ? card : null));
           }
           if (codes.isEmpty) _lastCard = null;
       }
@@ -201,6 +203,34 @@ class VisionHub {
       rr = 1 - t;
     }
     return Rect.fromLTRB(l.clamp(0, 1), (r.top / h).clamp(0, 1), rr.clamp(0, 1), (r.bottom / h).clamp(0, 1));
+  }
+
+  static const _poseKeys = {
+    PoseLandmarkType.nose: 'nose',
+    PoseLandmarkType.leftShoulder: 'ls',
+    PoseLandmarkType.rightShoulder: 'rs',
+    PoseLandmarkType.leftElbow: 'le',
+    PoseLandmarkType.rightElbow: 're',
+    PoseLandmarkType.leftWrist: 'lw',
+    PoseLandmarkType.rightWrist: 'rw',
+    PoseLandmarkType.leftHip: 'lh',
+    PoseLandmarkType.rightHip: 'rh',
+    PoseLandmarkType.leftKnee: 'lk',
+    PoseLandmarkType.rightKnee: 'rk',
+    PoseLandmarkType.leftAnkle: 'la',
+    PoseLandmarkType.rightAnkle: 'ra',
+  };
+
+  /// נקודות הגוף → 0..1 כמו בתצוגה (מסובב ומשוקף כמו מסגרת הפנים).
+  Map<String, Pt> _normPose(Map<PoseLandmarkType, PoseLandmark> p, CameraImage i, CameraController c) {
+    final rot = c.description.sensorOrientation;
+    final w = (rot == 90 || rot == 270) ? i.height.toDouble() : i.width.toDouble();
+    final h = (rot == 90 || rot == 270) ? i.width.toDouble() : i.height.toDouble();
+    return {
+      for (final e in _poseKeys.entries)
+        if (p[e.key] != null && (p[e.key]!.likelihood) > 0.4)
+          e.value: Pt(frontCamera ? 1 - p[e.key]!.x / w : p[e.key]!.x / w, p[e.key]!.y / h),
+    };
   }
 
   static String _colorName(CardColor c) => switch (c) {

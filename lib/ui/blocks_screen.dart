@@ -9,6 +9,7 @@ import '../blocks/runner.dart';
 import '../game_engine/actions.dart';
 import '../gesture_rules/gesture.dart';
 import '../m5_protocol/m5_repl.dart';
+import '../media/hebrew_display.dart';
 import '../media/led_drawing.dart';
 import '../media/melody.dart';
 import '../media/tone_player.dart';
@@ -28,7 +29,7 @@ Color blockColor(BlockType t) => switch (t) {
       BlockType.wait || BlockType.waitUntil => const Color(0xFF0891B2),
       BlockType.repeat || BlockType.forever => const Color(0xFF7C3AED),
       BlockType.ifSensor => const Color(0xFF1F8A5B),
-      BlockType.drawing || BlockType.melody => const Color(0xFFC0306A),
+      BlockType.drawing || BlockType.melody || BlockType.text => const Color(0xFFC0306A),
     };
 
 bool usesMotors(List<Block> bs) => bs.any((b) =>
@@ -347,13 +348,16 @@ class _Palette extends StatelessWidget {
           group('תנועה', [
             for (final a in RobotAction.values.where((a) => a != RobotAction.beep)) Block(BlockType.action, action: a),
             Block(BlockType.motorOn, motor: RobotCommand.forward),
+            Block(BlockType.motorOn, motor: RobotCommand.backward),
             Block(BlockType.motorOn, motor: RobotCommand.turnLeft),
             Block(BlockType.motorOn, motor: RobotCommand.turnRight),
             Block(BlockType.stop),
           ]),
           group('אור וצליל', [for (final c in [2, 1, 3, 4, 7, 0]) Block(BlockType.led, led: c), Block(BlockType.beep)]),
           group('לולאות והמתנה', [Block(BlockType.repeat), Block(BlockType.forever), Block(BlockType.wait)]),
-          group('ציורים ומנגינות', [
+          group('ציורים, טקסט ומנגינות', [
+            Block(BlockType.text, text: 'שלום', showSeconds: 0.4),
+            Block(BlockType.text, text: 'Hello', showSeconds: 0.4),
             for (final d in [...loadDrawingsForPalette(), ...LedDrawing.presets].take(12)) Block(BlockType.drawing, drawing: d, showSeconds: 2),
             for (final m in [...loadMelodiesForPalette(), ...Melody.presets].take(14)) Block(BlockType.melody, melody: m),
           ]),
@@ -397,7 +401,7 @@ class _BlockEditorState extends State<_BlockEditor> {
         ]));
       case BlockType.motorOn:
         children.add(Wrap(spacing: 8, children: [
-          for (final m in [RobotCommand.forward, RobotCommand.turnLeft, RobotCommand.turnRight])
+          for (final m in [RobotCommand.forward, RobotCommand.backward, RobotCommand.turnLeft, RobotCommand.turnRight])
             ChoiceChip(label: Text(motorNames[m]!), selected: b.motor == m, onSelected: (_) => setState(() => b.motor = m)),
         ]));
       case BlockType.led:
@@ -458,6 +462,30 @@ class _BlockEditorState extends State<_BlockEditor> {
             Text(b.sensor == SensorKind.distance ? 'בסנטימטרים' : (b.sensor == SensorKind.color ? 'קוד הצבע שהחיישן מחזיר' : 'מעלות בקירוב'),
                 style: TextStyle(color: RK.muted, fontSize: 13)),
           ],
+        ]);
+      case BlockType.text:
+        children.addAll([
+          TextFormField(
+            initialValue: b.text,
+            maxLength: HebrewDisplay.maxChars,
+            decoration: const InputDecoration(labelText: 'מה לכתוב על מסך הבקר? (עברית או אנגלית)'),
+            onChanged: (v) => setState(() => b.text = v),
+          ),
+          if (HebrewDisplay.hasHebrew(b.text) && HebrewDisplay.validate(b.text) != null)
+            Text(HebrewDisplay.validate(b.text)!, style: const TextStyle(color: Color(0xFFFF8A95))),
+          if (HebrewDisplay.hasHebrew(b.text)) ...[
+            SegmentedButton<bool>(
+              segments: const [ButtonSegment(value: false, label: Text('אות אחר אות')), ButtonSegment(value: true, label: Text('מילה נעה'))],
+              selected: {b.scrolling},
+              onSelectionChanged: (v) => setState(() {
+                b.scrolling = v.first;
+                b.showSeconds = v.first ? 0.1 : 0.4;
+              }),
+            ),
+            Text(b.scrolling ? 'שניות לכל צעד' : 'שניות לכל אות'),
+            Slider(min: 0.05, max: 2, divisions: 39, label: b.showSeconds.toStringAsFixed(2), value: b.showSeconds.clamp(0.05, 2), onChanged: (v) => setState(() => b.showSeconds = double.parse(v.toStringAsFixed(2)))),
+          ] else
+            Text('טקסט באנגלית נכתב על המסך בפקודה של הבקר עצמו.', style: TextStyle(color: RK.muted, fontSize: 13)),
         ]);
       case BlockType.drawing:
         children.addAll([
@@ -610,6 +638,8 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
         switch (b.motor) {
           case RobotCommand.forward:
             robot.drive(0.8, maxDuration: long);
+          case RobotCommand.backward:
+            robot.drive(-0.8, maxDuration: long);
           case RobotCommand.turnLeft:
             robot.turn(-1, maxDuration: long);
           case RobotCommand.turnRight:
@@ -624,6 +654,8 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
           switch (st.cmd) {
             case RobotCommand.forward:
               robot.drive(st.speed, maxDuration: d);
+            case RobotCommand.backward:
+              robot.drive(-st.speed, maxDuration: d);
             case RobotCommand.turnLeft:
               robot.turn(-st.speed, maxDuration: d);
             case RobotCommand.turnRight:
@@ -643,6 +675,22 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
   Future<void> drawing(LedDrawing d, double seconds) async {
     setState(() => _shownDrawing = d);
     await delay(Duration(milliseconds: (seconds * 1000).round()));
+    if (mounted) setState(() => _shownDrawing = null);
+  }
+
+  @override
+  Future<void> text(String t, bool scrolling, double seconds) async {
+    if (!HebrewDisplay.hasHebrew(t) || HebrewDisplay.validate(t) != null) {
+      _flash('🔤 $t');
+      await delay(const Duration(seconds: 1));
+      return;
+    }
+    final frames = scrolling ? HebrewDisplay.scroll(t) : HebrewDisplay.letters(t);
+    for (final f in frames) {
+      if (!mounted) return;
+      setState(() => _shownDrawing = LedDrawing('t', f));
+      await delay(Duration(milliseconds: (seconds * 1000).round()));
+    }
     if (mounted) setState(() => _shownDrawing = null);
   }
 

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../m5_protocol/m5_repl.dart';
+import '../media/hebrew_display.dart';
 import '../main.dart';
 import 'theme.dart';
 
@@ -201,4 +202,105 @@ class _M5SensorPanelState extends State<M5SensorPanel> {
       ),
     );
   }
+}
+
+/// טקסט על מסך הבקר — עברית (אות אחר אות או מילה נעה) ואנגלית.
+class M5TextPanel extends StatefulWidget {
+  const M5TextPanel({super.key});
+  @override
+  State<M5TextPanel> createState() => _M5TextPanelState();
+}
+
+class _M5TextPanelState extends State<M5TextPanel> {
+  final _ctl = TextEditingController(text: 'שלום');
+  bool scrolling = false;
+  double seconds = 0.4;
+  String? msg;
+  bool busy = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = _ctl.text;
+    final heb = HebrewDisplay.hasHebrew(t);
+    final err = heb ? HebrewDisplay.validate(t) : (t.trim().isEmpty ? 'כתבו טקסט' : null);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('טקסט על מסך הבקר', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+          TextField(
+            controller: _ctl,
+            maxLength: HebrewDisplay.maxChars,
+            decoration: const InputDecoration(hintText: 'עברית או English'),
+            onChanged: (_) => setState(() {}),
+          ),
+          if (err != null) Text(err, style: const TextStyle(color: Color(0xFFFF8A95))),
+          if (heb && err == null) ...[
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              reverse: true,
+              child: Row(children: [
+                for (final f in HebrewDisplay.letters(t))
+                  Padding(padding: const EdgeInsets.all(3), child: _Mini(f)),
+              ]),
+            ),
+            const SizedBox(height: 6),
+            SegmentedButton<bool>(
+              segments: const [ButtonSegment(value: false, label: Text('אות אחר אות')), ButtonSegment(value: true, label: Text('מילה נעה'))],
+              selected: {scrolling},
+              onSelectionChanged: (v) => setState(() {
+                scrolling = v.first;
+                seconds = scrolling ? 0.1 : 0.4;
+              }),
+            ),
+            Row(children: [
+              Text(scrolling ? 'מהירות' : 'זמן לאות'),
+              Expanded(child: Slider(min: 0.05, max: 1.5, divisions: 29, value: seconds, label: '${seconds.toStringAsFixed(2)} ש׳', onChanged: (v) => setState(() => seconds = double.parse(v.toStringAsFixed(2))))),
+            ]),
+          ] else if (!heb)
+            Text('אנגלית נכתבת בפקודת המסך של הבקר עצמו.', style: TextStyle(fontSize: 12, color: RK.muted)),
+          FilledButton.icon(
+            onPressed: busy || err != null
+                ? null
+                : () async {
+                    setState(() {
+                      busy = true;
+                      msg = null;
+                    });
+                    try {
+                      await app.m5.showText(t, scrolling: scrolling, seconds: seconds);
+                      msg = 'מוצג על הבקר ✓';
+                    } catch (e) {
+                      msg = 'שגיאה: $e';
+                    }
+                    if (mounted) setState(() => busy = false);
+                  },
+            icon: const Icon(Icons.text_fields),
+            label: const Text('לכתוב על הבקר'),
+          ),
+          if (msg != null) Text(msg!),
+        ]),
+      ),
+    );
+  }
+}
+
+class _Mini extends StatelessWidget {
+  final List<bool> px;
+  const _Mini(this.px);
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(color: const Color(0xFF29194C), borderRadius: BorderRadius.circular(6)),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (var y = 0; y < 5; y++)
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                for (var x = 0; x < 7; x++)
+                  Container(width: 5, height: 5, margin: const EdgeInsets.all(0.6), color: px[y * 7 + x] ? Colors.white : const Color(0xFF604298)),
+              ]),
+          ]),
+        ),
+      );
 }

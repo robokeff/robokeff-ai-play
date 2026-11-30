@@ -4,6 +4,7 @@ import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
 import '../m5_protocol/m5_frames.dart';
 import '../m5_protocol/m5_repl.dart';
+import '../media/hebrew_display.dart';
 import 'robot_controller.dart';
 
 /// חיבור BLE לבקר M5-RCU לפי קוד האתר "מתכנתים בכיף" (גרסה 410):
@@ -349,7 +350,9 @@ class M5BleController extends RobotController {
   Future<void> setLight(int r, int g, int b) => _exec(M5Repl.led(M5Repl.ledCode(r, g, b)));
   @override
   Future<void> playSound(int tone) => _exec(M5Repl.tone(tone.clamp(200, 4000), 200));
-  Future<void> showText(String t) => _exec(M5Repl.screenText(t));
+  /// טקסט על מסך הבקר: עברית → אותיות לד (אות אחר אות או מילה נעה), אנגלית → SetDisplayStr.
+  Future<void> showText(String t, {bool scrolling = false, double seconds = 0.4}) =>
+      _exec('import rcu\n${HebrewDisplay.autoLines(t, scrolling: scrolling, seconds: seconds).join('\n')}\n', timeout: const Duration(seconds: 10));
 
   // ================= ניתוק =================
 

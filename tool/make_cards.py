@@ -63,6 +63,8 @@ def picture(c, code, x, y, s):
         else: arrow(c, x, y, s*.9, 90, '#2457F5')
     elif k in ('STOP', 'SIGN_STOP'):
         octagon(c, x, y, s*.45, '#D7263D'); hexc(c, '#FFFFFF'); c.setFont('B', s*.2); c.drawCentredString(x, y-s*.07, he('עצור'))
+    elif k == 'BACKWARD':
+        arrow(c, x, y, s*.9, 270, '#2457F5')
     elif k in ('LEFT', 'SIGN_LEFT'):
         if k.startswith('SIGN'): hexc(c, '#2457F5'); c.circle(x, y, s*.45, fill=1, stroke=0); arrow(c, x, y, s*.7, 180, '#FFFFFF')
         else: arrow(c, x, y, s*.9, 180, '#2457F5')

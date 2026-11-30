@@ -2,7 +2,7 @@ import '../gesture_rules/gesture.dart';
 import '../vision/cards.dart';
 
 /// פעולות שהילדים יכולים לבחור. כל פעולה עובדת גם ברכב וגם בדמות האדם.
-enum RobotAction { forward, left, right, stop, wave, armsUp, jump, dance, spin, nod, beep }
+enum RobotAction { forward, backward, left, right, stop, wave, armsUp, jump, dance, spin, nod, beep }
 
 class ActionInfo {
   final String name;
@@ -12,10 +12,11 @@ class ActionInfo {
   const ActionInfo(this.name, this.emoji, this.ms, this.carSteps);
 }
 
-const _f = RobotCommand.forward, _l = RobotCommand.turnLeft, _r = RobotCommand.turnRight, _s = RobotCommand.stop;
+const _f = RobotCommand.forward, _b = RobotCommand.backward, _l = RobotCommand.turnLeft, _r = RobotCommand.turnRight, _s = RobotCommand.stop;
 
 const actionInfo = <RobotAction, ActionInfo>{
   RobotAction.forward: ActionInfo('קדימה', '⬆', 900, [CardStep(_f, 900)]),
+  RobotAction.backward: ActionInfo('אחורה', '⬇', 900, [CardStep(_b, 900)]),
   RobotAction.left: ActionInfo('שמאלה', '⬅', 700, [CardStep(_l, 700)]),
   RobotAction.right: ActionInfo('ימינה', '➡', 700, [CardStep(_r, 700)]),
   RobotAction.stop: ActionInfo('עצור', '■', 400, [CardStep(_s, 400)]),
@@ -29,10 +30,11 @@ const actionInfo = <RobotAction, ActionInfo>{
 };
 
 /// פעולות תנועה פשוטות — כשהן לבד, הן "מתמשכות" כל עוד מראים את הסימן.
-const motionActions = {RobotAction.forward, RobotAction.left, RobotAction.right, RobotAction.stop};
+const motionActions = {RobotAction.forward, RobotAction.backward, RobotAction.left, RobotAction.right, RobotAction.stop};
 
 RobotCommand? motionCommand(RobotAction a) => switch (a) {
       RobotAction.forward => RobotCommand.forward,
+      RobotAction.backward => RobotCommand.backward,
       RobotAction.left => RobotCommand.turnLeft,
       RobotAction.right => RobotCommand.turnRight,
       RobotAction.stop => RobotCommand.stop,
@@ -41,6 +43,7 @@ RobotCommand? motionCommand(RobotAction a) => switch (a) {
 
 RobotAction actionFromCommand(RobotCommand c) => switch (c) {
       RobotCommand.forward => RobotAction.forward,
+      RobotCommand.backward => RobotAction.backward,
       RobotCommand.turnLeft => RobotAction.left,
       RobotCommand.turnRight => RobotAction.right,
       RobotCommand.stop => RobotAction.stop,

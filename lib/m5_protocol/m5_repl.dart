@@ -218,7 +218,7 @@ class M5MotorConfig {
   /// ברובוט M5 המנועים מורכבים במראה: כדי לנסוע קדימה הם מסתובבים בכיוונים מנוגדים.
   bool invertLeft, invertRight;
   int speed; // 0..100
-  static const maxSpeed = 60;
+  static const maxSpeed = 100;
   Duration pulse;
 
   M5MotorConfig({this.leftPort = 1, this.invertLeft = false, this.invertRight = true, this.speed = 40, this.pulse = const Duration(milliseconds: 1200)});

@@ -1,6 +1,7 @@
 import '../game_engine/actions.dart';
 import '../gesture_rules/gesture.dart';
 import '../m5_protocol/m5_repl.dart';
+import '../media/hebrew_display.dart';
 import 'blocks.dart';
 
 /// מתרגם תוכנית בלוקים ל-MicroPython שרץ על בקר M5 — כמו שהאתר "מתכנתים בכיף" עושה.
@@ -38,6 +39,7 @@ class BlockPython {
 
   String _cmd(RobotCommand c, double speed) => switch (c) {
         RobotCommand.forward => _motors(speed, speed),
+        RobotCommand.backward => _motors(-speed, -speed),
         RobotCommand.turnLeft => _motors(-speed, speed),
         RobotCommand.turnRight => _motors(speed, -speed),
         RobotCommand.stop => '_rk_stop()',
@@ -97,7 +99,16 @@ class BlockPython {
               out.writeln('$pad$line');
             }
           }
-        case BlockType.waitUntil:
+        case BlockType.text:
+          final ok = !HebrewDisplay.hasHebrew(b.text) || HebrewDisplay.validate(b.text) == null;
+          if (!ok || b.text.trim().isEmpty) {
+            out.writeln('${pad}pass');
+          } else {
+            for (final line in HebrewDisplay.autoLines(b.text, scrolling: b.scrolling, seconds: b.showSeconds)) {
+              out.writeln('$pad$line');
+            }
+          }
+
           out.writeln('${pad}while not (${condition(b)}):');
           out.writeln('$pad    _rk_wait(0.05)');
       }

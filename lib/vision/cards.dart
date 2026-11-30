@@ -33,7 +33,7 @@ class RobotCard {
   bool get isProgram => gesture == null;
 }
 
-const _f = RobotCommand.forward, _l = RobotCommand.turnLeft, _r = RobotCommand.turnRight, _s = RobotCommand.stop;
+const _f = RobotCommand.forward, _b = RobotCommand.backward, _l = RobotCommand.turnLeft, _r = RobotCommand.turnRight, _s = RobotCommand.stop;
 
 List<CardStep> _repeat(List<CardStep> s, int n) => [for (var i = 0; i < n; i++) ...s];
 
@@ -41,6 +41,7 @@ final robotCards = <RobotCard>[
   // בסיס
   const RobotCard('FORWARD', CardCategory.basic, 'קדימה', 'נוסע קדימה', gesture: Gesture.openHand),
   const RobotCard('STOP', CardCategory.basic, 'עצור', 'עוצר', gesture: Gesture.fist),
+  const RobotCard('BACKWARD', CardCategory.basic, 'אחורה', 'נוסע אחורה', steps: [CardStep(_b, 1500)]),
   const RobotCard('LEFT', CardCategory.basic, 'שמאלה', 'פונה שמאלה', gesture: Gesture.handLeft),
   const RobotCard('RIGHT', CardCategory.basic, 'ימינה', 'פונה ימינה', gesture: Gesture.handRight),
   // תמרורים
