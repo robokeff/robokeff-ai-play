@@ -5,6 +5,9 @@ import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../blocks/blocks.dart';
+import '../blocks/python.dart';
+import '../blocks/runner.dart';
 import '../game_engine/actions.dart';
 import '../game_engine/hand_magic_game.dart';
 import '../game_engine/rules.dart';
@@ -15,18 +18,27 @@ import '../robot_transport/humanoid.dart';
 import '../robot_transport/robot_controller.dart';
 import '../vision/camera_rules.dart';
 import '../vision/cards.dart';
+import '../media/led_drawing.dart';
+import '../media/melody.dart';
+import '../media/tone_player.dart';
+import '../m5_protocol/m5_repl.dart';
 import '../vision/vision_hub.dart';
+import '../voice/voice_commands.dart';
+import '../voice/voice_listener.dart';
 import 'cards_screen.dart';
 import 'connect_screen.dart';
 import 'm5_settings.dart';
 import 'humanoid_painter.dart';
+import 'joystick.dart';
+import 'voice_screen.dart';
 import 'rules_screen.dart';
 import 'theme.dart';
 
 class HandMagicScreen extends StatefulWidget {
   final bool useM5;
   final CameraMode mode;
-  const HandMagicScreen({super.key, required this.useM5, this.mode = CameraMode.hand});
+  final bool startJoystick;
+  const HandMagicScreen({super.key, required this.useM5, this.mode = CameraMode.hand, this.startJoystick = false});
   @override
   State<HandMagicScreen> createState() => _HandMagicScreenState();
 }
@@ -57,7 +69,20 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
   Map<String, Pt>? _pose;
   int? _lastLed;
   double _camScale = 0.42; // חלק מרוחב המסך
-  bool _camOpen = true;
+  late bool _camOpen = !widget.startJoystick;
+  bool _camStarted = false;
+  // ג'ויסטיק
+  late bool _joy = widget.startJoystick;
+  Offset _joyV = Offset.zero;
+  DateTime _joySent = DateTime.fromMillisecondsSinceEpoch(0);
+  (int, int)? _joyLast;
+  // פקודות קוליות
+  final _voice = VoiceListener();
+  bool _voiceOn = false;
+  String _voiceHeard = '';
+  String? _lastVoice;
+  // תוכנית בלוקים (כלל/כרטיס מתקדם)
+  BlockRunner? _blockRunner;
   Offset _camShown = Offset.zero; // המיקום שמוצג בפועל (אחרי הגבלה למסך)
   double _screenW = 400;
   String _detail = '';
@@ -77,11 +102,12 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     WidgetsBinding.instance.addObserver(this);
     engine = GestureEngine(mapping: _rules.toMapping(), onCommand: _onCommand);
     app.m5.onLinkLost = () => engine.forceStop(DateTime.now());
-    _startCamera();
+    if (!widget.startJoystick) _startCamera();
     _loop = Timer.periodic(const Duration(milliseconds: 33), (_) => _tick());
   }
 
   Future<void> _startCamera() async {
+    _camStarted = true;
     final perm = await Permission.camera.request();
     if (!perm.isGranted) {
       setState(() => _cameraError = 'צריך אישור למצלמה כדי לשחק עם הידיים. אפשר בינתיים לשחק עם הכפתורים.');
@@ -117,16 +143,21 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
         human.mimicR = _figure && _mode == CameraMode.pose ? r.armR : null;
         human.mimicHead = _figure && _mode == CameraMode.face ? r.headTilt : null;
         final custom = r.card != null ? app.cardActions[r.card!.code] : null;
+        final cardProg = r.card != null ? app.cardPrograms[r.card!.code] : null;
         if (r.card != null) {
           if (widget.useM5 && app.showCardNames) app.m5.showText(r.card!.name, seconds: 0.25).catchError((_) {});
-          if (custom != null && custom.isNotEmpty) {
+          if (cardProg != null && cardProg.isNotEmpty) {
+            _runBlocks(cardProg, r.card!.name);
+          } else if (custom != null && custom.isNotEmpty) {
             _runActions(custom, r.card!.name); // הפעולות שהילד קבע לכרטיס
           } else if (r.card!.isProgram) {
             _runCard(r.card!);
           }
         }
         // כרטיס עם פעולות מותאמות — לא מפעילים את התנועה הרגילה שלו
-        final hasCustom = _mode == CameraMode.cards && _lastCardCode != null && (app.cardActions[_lastCardCode!]?.isNotEmpty ?? false);
+        final hasCustom = _mode == CameraMode.cards &&
+            _lastCardCode != null &&
+            ((app.cardActions[_lastCardCode!]?.isNotEmpty ?? false) || (app.cardPrograms[_lastCardCode!]?.isNotEmpty ?? false));
         if (r.card != null) _lastCardCode = r.card!.code;
         _gesture = hasCustom ? Gesture.none : r.gesture;
         if (_programRunning) return; // תוכנית רצה — לא מערבבים
@@ -146,10 +177,15 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
       _ruleCandidate = g;
       _ruleCount = 1;
     }
-    final isProgram = g != Gesture.none && !_rules.isContinuous(g) && _rules.effective(g).isNotEmpty;
+    final isProgram = g != Gesture.none && !_rules.isContinuous(g) && (_rules.effective(g).isNotEmpty || _rules.programFor(g) != null);
     if (_ruleCount >= engine.stableFrames && g != _fired) {
       _fired = g;
-      if (isProgram) _runActions(_rules.effective(g), signName(g, _mode.name));
+      final prog = _rules.programFor(g);
+      if (prog != null) {
+        _runBlocks(prog, signName(g, _mode.name));
+      } else if (isProgram) {
+        _runActions(_rules.effective(g), signName(g, _mode.name));
+      }
     }
     engine.feed(isProgram ? Gesture.none : g, DateTime.now());
   }
@@ -188,6 +224,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     final dt = now.difference(_lastTick);
     _lastTick = now;
     engine.tick(now);
+    _joyTick();
     if (_figure) {
       final e = human.step(dt);
       if (e == 'edge') _toast2('הסתובבתי!');
@@ -435,9 +472,177 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     tracker.setMode(m);
   }
 
+  // ================= תוכנית בלוקים לכלל/כרטיס =================
+
+  /// מריץ תוכנית מתקדמת: בטלפון על הדמות/הרכב, וברובוט כקוד Python שרץ בבקר.
+  Future<void> _runBlocks(List<Block> blocks, String label) async {
+    if (_emergency || _programRunning || blocks.isEmpty) return;
+    final token = ++_programToken;
+    setState(() {
+      _programRunning = true;
+      _toast = '🧩 $label';
+    });
+    Future.delayed(const Duration(milliseconds: 1400), () {
+      if (mounted && _toast == '🧩 $label') setState(() => _toast = null);
+    });
+    final target = app.soundTarget; // 0 שניהם, 1 טלפון, 2 רובוט
+    if (widget.useM5 && app.m5.isConnected) {
+      final robotBlocks = target == 1 ? withoutSound(blocks) : blocks;
+      app.m5.runProgram(BlockPython(app.m5.config).compile(robotBlocks)).catchError((Object e) {
+        if (mounted) setState(() => _m5Note = 'הרובוט החזיר שגיאה: $e');
+      });
+    }
+    final runner = BlockRunner(_GameHost(this, phoneSound: target != 2), maxTime: const Duration(seconds: 60));
+    _blockRunner = runner;
+    await runner.run(blocks);
+    if (!mounted) return;
+    if (token == _programToken) {
+      robot.stop();
+      human.stand();
+    }
+    setState(() => _programRunning = false);
+  }
+
+  void _setRobotColor(Color c) => setState(() => _robotColor = c);
+
+  // ================= ג'ויסטיק =================
+
+  void _joyMove(Offset v) {
+    if (_emergency) return;
+    _joyV = v;
+    _programToken++;
+    _programRunning = false;
+    _blockRunner?.cancel();
+    if (!widget.useM5) return;
+    // הנעה דיפרנציאלית: קדימה + פנייה
+    final l = (v.dy + v.dx).clamp(-1.0, 1.0), rr = (v.dy - v.dx).clamp(-1.0, 1.0);
+    final q = ((l * 10).round(), (rr * 10).round());
+    final now = DateTime.now();
+    if (q == (0, 0)) {
+      if (_joyLast != null && _joyLast != (0, 0)) _sendToM5(RobotCommand.stop);
+      _joyLast = q;
+      return;
+    }
+    final changed = _joyLast == null || (q.$1 - _joyLast!.$1).abs() + (q.$2 - _joyLast!.$2).abs() >= 3;
+    if ((changed && now.difference(_joySent) > const Duration(milliseconds: 250)) || now.difference(_joySent) > const Duration(milliseconds: 1100)) {
+      _joySent = now;
+      _joyLast = q;
+      app.m5.tank(q.$1 / 10, q.$2 / 10, maxDuration: const Duration(milliseconds: 1500)).catchError((Object e) {
+        if (e is PendingHardwareVerification) {
+          _m5Note ??= 'הבקר מחובר, אבל "הרובוט האמיתי זז" כבוי. לוחצים "להפעיל רובוט" למעלה.';
+        }
+      });
+    }
+  }
+
+  void _joyRelease() {
+    _joyV = Offset.zero;
+    robot.stop();
+    human.stand();
+    if (widget.useM5) {
+      _joyLast = null;
+      _sendToM5(RobotCommand.stop);
+    }
+  }
+
+  /// בכל פריים: הרובוט הווירטואלי זז לפי הג'ויסטיק; ברובוט האמיתי — שומרים על תנועה כשמחזיקים.
+  void _joyTick() {
+    if (!_joy || _joyV == Offset.zero || _emergency) return;
+    final v = _joyV;
+    const d = Duration(milliseconds: 250);
+    if (_figure) {
+      if (v.dy < -0.35 && v.dy.abs() > v.dx.abs()) {
+        human.walkBack(max: d);
+      } else {
+        human.walk(v.dx.abs() < 0.35 ? 0 : (v.dx > 0 ? 1 : -1), max: d);
+      }
+    } else if (v.dy.abs() >= v.dx.abs()) {
+      robot.drive(v.dy, maxDuration: d);
+    } else {
+      robot.turn(v.dx, maxDuration: d);
+    }
+    if (widget.useM5 && DateTime.now().difference(_joySent) > const Duration(milliseconds: 1100)) _joyMove(v);
+  }
+
+  // ================= פקודות קוליות =================
+
+  Future<void> _toggleVoice() async {
+    if (_voiceOn) {
+      await _voice.stop();
+      setState(() {
+        _voiceOn = false;
+        _voiceHeard = '';
+      });
+      return;
+    }
+    final s = app.voice;
+    _voice
+      ..lang = s.lang
+      ..continuous = s.continuous
+      ..onStatus = (st) {
+        if (!mounted) return;
+        if (st == 'off') setState(() => _voiceOn = false);
+      }
+      ..onHeard = (t, fin) => _onVoice(t, fin, s);
+    final err = await _voice.start();
+    if (!mounted) return;
+    if (err != null) {
+      _toast2(err);
+      return;
+    }
+    setState(() => _voiceOn = true);
+    _toast2('🎤 מקשיב… אמרו "קדימה" או "עצור"');
+  }
+
+  void _onVoice(String text, bool fin, VoiceSettings s) {
+    if (!mounted) return;
+    setState(() => _voiceHeard = text);
+    final c = VoiceParser.parse(text, s);
+    if (c == null) return;
+    // "עצור" — מיד, גם באמצע משפט; שאר הפקודות — רק בסוף המשפט
+    if (c.kind != VoiceKind.stop && !fin) return;
+    final key = '${c.label}|$text';
+    if (key == _lastVoice) return;
+    _lastVoice = key;
+    Future.delayed(const Duration(seconds: 2), () => _lastVoice = null);
+    _toast2('🎤 ${c.label}');
+    if (s.speakBack && widget.useM5 && c.kind != VoiceKind.text) {
+      app.m5.showText(c.kind == VoiceKind.action ? actionInfo[c.action]!.name : (c.kind == VoiceKind.stop ? 'עצור' : '♪'), seconds: 0.25).catchError((_) {});
+    }
+    switch (c.kind) {
+      case VoiceKind.stop:
+        _programToken++;
+        _programRunning = false;
+        _blockRunner?.cancel();
+        TonePlayer.stop();
+        engine.forceStop(DateTime.now());
+        robot.stop();
+        human.stand();
+        if (widget.useM5) _sendToM5(RobotCommand.stop);
+      case VoiceKind.action:
+        if (_emergency) return;
+        _runActions(List.filled(c.times, c.action!), 'קול');
+      case VoiceKind.led:
+        final col = M5Repl.ledPalette.where((x) => x.code == c.led).firstOrNull;
+        setState(() => _robotColor = c.led == 0 ? const Color(0xFF3A3F4B) : Color(col?.argb ?? 0xFFFFFFFF));
+        if (widget.useM5) app.m5.setLedCode(c.led).catchError((_) {});
+      case VoiceKind.melody:
+        final m = Melody.presets.first;
+        final t = app.soundTarget;
+        if (t != 2) TonePlayer.play(m).catchError((_) {});
+        if (widget.useM5 && t != 1) app.m5.playMelody(m.pythonLines()).catchError((_) {});
+      case VoiceKind.text:
+        _toast2('🔤 ${c.text}');
+        if (widget.useM5) app.m5.showText(c.text, seconds: 0.4).catchError((_) {});
+    }
+  }
+
   void _emergencyStop() {
     _programToken++; // מבטל תוכנית כרטיס שרצה
     _programRunning = false;
+    _blockRunner?.cancel();
+    TonePlayer.stop();
+    _joyV = Offset.zero;
     setState(() => _emergency = !_emergency);
     engine.forceStop(DateTime.now());
     robot.stop();
@@ -464,6 +669,9 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
 
   @override
   void dispose() {
+    _voice.stop();
+    _blockRunner?.cancel();
+    if (widget.useM5 && _joyLast != null) app.m5.stop().catchError((_) {});
     engine.forceStop(DateTime.now(), pause: true);
     WidgetsBinding.instance.removeObserver(this);
     _loop?.cancel();
@@ -593,7 +801,10 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
           borderRadius: BorderRadius.circular(22),
           child: InkWell(
             borderRadius: BorderRadius.circular(22),
-            onTap: () => setState(() => _camOpen = true),
+            onTap: () {
+              if (!_camStarted) _startCamera();
+              setState(() => _camOpen = true);
+            },
             child: const Padding(
               padding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -611,8 +822,22 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     final cam = tracker.controller;
     return Scaffold(
       appBar: AppBar(
-        title: Text('מצב ${cameraModes[_mode]!.name}'),
+        title: Text(_joy && !_camOpen ? 'שלט ג\'ויסטיק' : 'מצב ${cameraModes[_mode]!.name}'),
         actions: [
+          IconButton(
+            tooltip: _voiceOn ? 'הפסקת פקודות קוליות' : 'פקודות קוליות',
+            onPressed: _toggleVoice,
+            onLongPress: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const VoiceScreen())),
+            icon: Icon(_voiceOn ? Icons.mic : Icons.mic_none, color: _voiceOn ? RK.red : null),
+          ),
+          IconButton(
+            tooltip: _joy ? 'כפתורים' : 'ג\'ויסטיק',
+            onPressed: () {
+              _joyRelease();
+              setState(() => _joy = !_joy);
+            },
+            icon: Icon(_joy ? Icons.keyboard : Icons.sports_esports, color: _joy ? RK.orange : null),
+          ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Center(
@@ -706,6 +931,15 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
               ]),
             ),
           if (_m5Note != null) _Banner(_m5Note!),
+          if (_voiceOn)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+              child: Row(children: [
+                Icon(Icons.graphic_eq, color: RK.red),
+                const SizedBox(width: 6),
+                Expanded(child: Text(_voiceHeard.isEmpty ? 'מקשיב… (לחיצה ארוכה על 🎤 = הסבר והגדרות)' : 'שמעתי: "$_voiceHeard"', maxLines: 1, overflow: TextOverflow.ellipsis)),
+              ]),
+            ),
           // סטטוס: מה המצלמה רואה
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
@@ -734,6 +968,44 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
               ]),
             ),
           ),
+          if (_joy)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+                Joystick(size: 176, onChanged: _joyMove, onReleased: _joyRelease),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: RK.red, minimumSize: const Size(0, 72)),
+                      onPressed: _emergencyStop,
+                      child: Text(_emergency ? 'שחרור' : 'עצור!', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(children: [
+                      Expanded(
+                        child: FilledButton.tonal(
+                          style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
+                          onPressed: () => _runActions([RobotAction.beep], 'צפצוף'),
+                          child: const Text('🔔', style: TextStyle(fontSize: 22)),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: FilledButton.tonal(
+                          style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
+                          onPressed: () => _runActions([RobotAction.dance], 'ריקוד'),
+                          child: const Text('💃', style: TextStyle(fontSize: 22)),
+                        ),
+                      ),
+                    ]),
+                    const SizedBox(height: 6),
+                    Text('מזיזים את העיגול הכתום. עוזבים = עוצר.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: RK.muted)),
+                  ]),
+                ),
+              ]),
+            )
+          else
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
             child: Row(children: [
@@ -954,4 +1226,108 @@ class _ArenaPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _ArenaPainter old) => true;
+}
+
+
+/// סביבת הרצה של תוכנית בלוקים בתוך מסך המשחק (בטלפון).
+class _GameHost extends BlockHost {
+  final _HandMagicScreenState st;
+  final bool phoneSound;
+  _GameHost(this.st, {required this.phoneSound});
+
+  bool get _alive => st.mounted;
+
+  @override
+  Future<void> delay(Duration d) => Future<void>.delayed(d);
+
+  @override
+  Future<void> led(int code) async {
+    if (!_alive) return;
+    final c = M5Repl.ledPalette.where((x) => x.code == code).firstOrNull;
+    st._setRobotColor(code == 0 ? const Color(0xFF3A3F4B) : Color(c?.argb ?? 0xFFFFFFFF));
+  }
+
+  void _move(RobotCommand cmd, double speed, Duration d) {
+    if (st._figure) {
+      switch (cmd) {
+        case RobotCommand.forward:
+          st.human.walk(0, max: d);
+        case RobotCommand.backward:
+          st.human.walkBack(max: d);
+        case RobotCommand.turnLeft:
+          st.human.walk(-1, max: d);
+        case RobotCommand.turnRight:
+          st.human.walk(1, max: d);
+        case RobotCommand.stop:
+          st.human.stand();
+      }
+      return;
+    }
+    switch (cmd) {
+      case RobotCommand.forward:
+        st.robot.drive(speed, maxDuration: d);
+      case RobotCommand.backward:
+        st.robot.drive(-speed, maxDuration: d);
+      case RobotCommand.turnLeft:
+        st.robot.turn(-speed, maxDuration: d);
+      case RobotCommand.turnRight:
+        st.robot.turn(speed, maxDuration: d);
+      case RobotCommand.stop:
+        st.robot.stop();
+    }
+  }
+
+  @override
+  Future<void> action(Block b) async {
+    if (!_alive) return;
+    switch (b.type) {
+      case BlockType.stop:
+        _move(RobotCommand.stop, 0, Duration.zero);
+      case BlockType.beep:
+        if (phoneSound) st._toast2('🔔 ביפ!');
+        await delay(const Duration(milliseconds: 300));
+      case BlockType.motorOn:
+        _move(b.motor, 0.8, const Duration(seconds: 60));
+      case BlockType.action:
+        if (b.action == RobotAction.beep && phoneSound) st._toast2('🔔 ביפ!');
+        if (st._figure) {
+          st.human.play(b.action);
+          await delay(Duration(milliseconds: actionInfo[b.action]!.ms));
+        } else {
+          for (final s in actionInfo[b.action]!.carSteps) {
+            final d = Duration(milliseconds: s.ms);
+            _move(s.cmd, s.speed, d);
+            await delay(d);
+          }
+        }
+        _move(RobotCommand.stop, 0, Duration.zero);
+      default:
+        break;
+    }
+  }
+
+  @override
+  Future<double?> sensor(SensorKind k) async => null; // בטלפון אין חיישנים — התנאי לא מתקיים
+
+  @override
+  Future<void> text(String t, bool scrolling, double seconds) async {
+    if (_alive) st._toast2('🔤 $t');
+    await delay(Duration(milliseconds: (seconds * 1000).round().clamp(600, 3000)));
+  }
+
+  @override
+  Future<void> drawing(LedDrawing d, double seconds) async {
+    if (_alive) st._toast2('🖼 ${d.name}');
+    await delay(Duration(milliseconds: (seconds * 1000).round()));
+  }
+
+  @override
+  Future<void> melody(Melody m) async {
+    if (phoneSound) {
+      try {
+        await TonePlayer.play(m);
+      } catch (_) {}
+    }
+    await delay(Duration(milliseconds: (m.totalSeconds * 1000).round()));
+  }
 }

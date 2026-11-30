@@ -117,7 +117,9 @@ class _BlocksHomeScreenState extends State<BlocksHomeScreen> {
 class BlockEditorScreen extends StatefulWidget {
   final BlockProgram program;
   final List<BlockProgram> all;
-  const BlockEditorScreen({super.key, required this.program, required this.all});
+  /// כשהתוכנית שייכת לכלל או לכרטיס — שומרים דרך הפונקציה הזו ולא ברשימת התוכניות.
+  final VoidCallback? onChanged;
+  const BlockEditorScreen({super.key, required this.program, required this.all, this.onChanged});
   @override
   State<BlockEditorScreen> createState() => _BlockEditorScreenState();
 }
@@ -126,7 +128,11 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
   BlockProgram get p => widget.program;
 
   void _save() {
-    savePrograms(widget.all);
+    if (widget.onChanged != null) {
+      widget.onChanged!();
+    } else {
+      savePrograms(widget.all);
+    }
     setState(() {});
   }
 

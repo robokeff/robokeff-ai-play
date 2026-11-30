@@ -2,10 +2,91 @@ import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../blocks/blocks.dart';
 import '../game_engine/actions.dart';
 import '../main.dart';
 import '../vision/cards.dart';
+import 'advanced_steps.dart';
 import 'theme.dart';
+
+bool cardIsCustom(RobotCard c) => app.cardPrograms[c.code] != null || app.cardActions[c.code] != null;
+
+/// מה הכרטיס עושה עכשיו (תוכנית מתקדמת / פעולות שלכם / ברירת מחדל).
+String cardSummary(RobotCard c) {
+  final prog = app.cardPrograms[c.code];
+  if (prog != null && prog.isNotEmpty) return '🧩 ${programSummary(prog)}';
+  final acts = app.cardActions[c.code];
+  if (acts != null && acts.isNotEmpty) return '✏️ ${acts.map((a) => '${actionInfo[a]!.emoji} ${actionInfo[a]!.name}').join(' ← ')}';
+  return c.isProgram ? '${c.action} · פעם אחת' : '${c.action} · כל עוד מראים';
+}
+
+/// חלון "מה הכרטיס עושה": רצף פעולות פשוט, או תוכנית מתקדמת (נורה, מנועים, צליל, מנגינה, טקסט, חזרות).
+Future<void> editCard(BuildContext context, RobotCard c) async {
+  var list = [...(app.cardActions[c.code] ?? <RobotAction>[])];
+  List<Block>? prog = app.cardPrograms[c.code];
+  final saved = await showModalBottomSheet<bool>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setSheet) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('מה הכרטיס "${c.name}" יעשה?', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            Text(list.isEmpty ? 'ברירת מחדל: ${c.action}' : 'הרצף שלכם (עד 6 פעולות):', style: TextStyle(color: RK.muted)),
+            const SizedBox(height: 8),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final (i, a) in list.indexed)
+                InputChip(
+                  label: Text('${i + 1}. ${actionInfo[a]!.emoji} ${actionInfo[a]!.name}'),
+                  onDeleted: () => setSheet(() => list.removeAt(i)),
+                ),
+            ]),
+            const Divider(height: 22),
+            const Text('הוספת פעולה:', style: TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final a in RobotAction.values)
+                ActionChip(
+                  label: Text('${actionInfo[a]!.emoji} ${actionInfo[a]!.name}'),
+                  onPressed: list.length >= 6 ? null : () => setSheet(() => list.add(a)),
+                ),
+            ]),
+            const Divider(height: 22),
+            AdvancedSteps(
+              name: 'כרטיס ${c.name}',
+              program: prog,
+              actions: list,
+              onChanged: (p) async {
+                await app.setCardProgram(c.code, p);
+                setSheet(() => prog = app.cardPrograms[c.code]);
+              },
+            ),
+            const SizedBox(height: 14),
+            Row(children: [
+              Expanded(child: FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('שמירה'))),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () async {
+                    list = [];
+                    await app.setCardProgram(c.code, null);
+                    if (ctx.mounted) Navigator.pop(ctx, true);
+                  },
+                  child: const Text('חזרה לברירת מחדל'),
+                ),
+              ),
+            ]),
+          ]),
+        ),
+      ),
+    ),
+  );
+  if (saved != true) return;
+  await app.setCardActions(c.code, list.isEmpty ? null : list);
+}
 
 const cardsPdfUrl = 'https://github.com/robokeff/robokeff-ai-play/raw/main/docs/Aikeff-cards.pdf';
 
@@ -26,7 +107,6 @@ class CardsScreen extends StatefulWidget {
 }
 
 class _CardsScreenState extends State<CardsScreen> {
-  Map<String, List<RobotAction>> custom = app.cardActions;
 
   Future<void> _print() async {
     final ok = await launchUrl(Uri.parse(cardsPdfUrl), mode: LaunchMode.externalApplication);
@@ -52,59 +132,8 @@ class _CardsScreenState extends State<CardsScreen> {
   }
 
   Future<void> _edit(RobotCard c) async {
-    var list = [...(custom[c.code] ?? <RobotAction>[])];
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('מה הכרטיס "${c.name}" יעשה?', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 4),
-              Text(list.isEmpty ? 'עכשיו: ${c.action} (ברירת מחדל)' : 'הרצף שלכם (עד 6 פעולות):', style: TextStyle(color: RK.muted)),
-              const SizedBox(height: 8),
-              Wrap(spacing: 6, runSpacing: 6, children: [
-                for (final (i, a) in list.indexed)
-                  InputChip(
-                    label: Text('${i + 1}. ${actionInfo[a]!.emoji} ${actionInfo[a]!.name}'),
-                    onDeleted: () => setSheet(() => list.removeAt(i)),
-                  ),
-              ]),
-              const Divider(height: 22),
-              const Text('הוספת פעולה:', style: TextStyle(fontWeight: FontWeight.w700)),
-              const SizedBox(height: 6),
-              Wrap(spacing: 8, runSpacing: 8, children: [
-                for (final a in RobotAction.values)
-                  ActionChip(
-                    label: Text('${actionInfo[a]!.emoji} ${actionInfo[a]!.name}'),
-                    onPressed: list.length >= 6 ? null : () => setSheet(() => list.add(a)),
-                  ),
-              ]),
-              const SizedBox(height: 14),
-              Row(children: [
-                Expanded(child: FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('שמירה'))),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () {
-                      list = [];
-                      Navigator.pop(ctx, true);
-                    },
-                    child: const Text('חזרה לברירת מחדל'),
-                  ),
-                ),
-              ]),
-            ]),
-          ),
-        ),
-      ),
-    );
-    if (saved != true) return;
-    await app.setCardActions(c.code, list.isEmpty ? null : list);
-    setState(() => custom = app.cardActions);
+    await editCard(context, c);
+    if (mounted) setState(() {});
   }
 
   @override
@@ -150,12 +179,7 @@ class _CardsScreenState extends State<CardsScreen> {
                     child: const Icon(Icons.qr_code_2, color: Colors.white),
                   ),
                   title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                  subtitle: Text(
-                    custom[c.code] != null
-                        ? '✏️ ${custom[c.code]!.map((a) => actionInfo[a]!.name).join(' ← ')}'
-                        : (c.isProgram ? '${c.action} · פעם אחת' : '${c.action} · כל עוד מראים'),
-                    style: TextStyle(color: custom[c.code] != null ? RK.accentText : null),
-                  ),
+                  subtitle: Text(cardSummary(c), style: TextStyle(color: cardIsCustom(c) ? RK.accentText : null)),
                   trailing: IconButton(tooltip: 'לקבוע מה הכרטיס עושה', icon: const Icon(Icons.edit), onPressed: () => _edit(c)),
                 ),
               ),

@@ -10,6 +10,8 @@ import 'm5_protocol/m5_repl.dart';
 import 'robot_transport/m5_ble_controller.dart';
 import 'game_engine/actions.dart';
 import 'game_engine/rules.dart';
+import 'blocks/blocks.dart';
+import 'voice/voice_commands.dart';
 import 'ui/welcome_screen.dart';
 import 'ui/theme.dart';
 
@@ -77,6 +79,37 @@ class AppState extends ChangeNotifier {
     }
     return pins.prefs.setString('card_actions_v1', jsonEncode({for (final e in all.entries) e.key: e.value.map((a) => a.name).toList()}));
   }
+
+  /// תוכניות מתקדמות לכרטיסים (בלוקים). קודמות לפעולות הרגילות.
+  Map<String, List<Block>> get cardPrograms {
+    try {
+      final m = jsonDecode(pins.prefs.getString('card_programs_v1') ?? '{}') as Map<String, dynamic>;
+      return {
+        for (final e in m.entries)
+          e.key: (e.value as List).map((b) => Block.fromJson(b as Map<String, dynamic>)).toList(),
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> setCardProgram(String code, List<Block>? p) {
+    final all = cardPrograms;
+    if (p == null || p.isEmpty) {
+      all.remove(code);
+    } else {
+      all[code] = p;
+    }
+    return pins.prefs.setString('card_programs_v1', jsonEncode({for (final e in all.entries) e.key: e.value.map((b) => b.toJson()).toList()}));
+  }
+
+  /// איפה מתנגנים צלילים ומנגינות של כללים וכרטיסים: 0 = טלפון ורובוט, 1 = רק טלפון, 2 = רק רובוט.
+  int get soundTarget => pins.prefs.getInt('sound_target_v1') ?? 0;
+  Future<void> setSoundTarget(int v) => pins.prefs.setInt('sound_target_v1', v);
+
+  // ---------- פקודות קוליות ----------
+  VoiceSettings get voice => VoiceSettings.decode(pins.prefs.getString('voice_v1'));
+  Future<void> setVoice(VoiceSettings v) => pins.prefs.setString('voice_v1', v.encode());
 
   /// להציג את שם הכרטיס על מסך הבקר כשהוא מזוהה.
   bool get showCardNames => pins.prefs.getBool('card_names_on_m5_v1') ?? true;

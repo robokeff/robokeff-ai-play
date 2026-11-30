@@ -1,0 +1,249 @@
+import 'package:flutter/material.dart';
+
+import '../game_engine/actions.dart';
+import '../main.dart';
+import '../voice/voice_commands.dart';
+import '../voice/voice_listener.dart';
+import 'theme.dart';
+
+/// הסבר על פקודות קוליות, בדיקה, והגדרות מתקדמות.
+class VoiceScreen extends StatefulWidget {
+  const VoiceScreen({super.key});
+  @override
+  State<VoiceScreen> createState() => _VoiceScreenState();
+}
+
+class _VoiceScreenState extends State<VoiceScreen> {
+  late VoiceSettings s = app.voice;
+  final _listener = VoiceListener();
+  String _heard = '';
+  String _result = '';
+  String _status = '';
+
+  Future<void> _save() async {
+    await app.setVoice(s);
+    setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _listener.stop();
+    super.dispose();
+  }
+
+  Future<void> _toggleTest() async {
+    if (_listener.active) {
+      await _listener.stop();
+      setState(() => _status = '');
+      return;
+    }
+    _listener
+      ..lang = s.lang
+      ..continuous = true
+      ..onStatus = (st) {
+        if (mounted) setState(() => _status = st == 'listening' ? 'מקשיב… 🎤' : (st.startsWith('error') ? 'לא שמעתי, נסו שוב' : ''));
+      }
+      ..onHeard = (t, fin) {
+        final c = VoiceParser.parse(t, s);
+        if (mounted) {
+          setState(() {
+            _heard = t;
+            _result = c == null ? (fin ? 'לא הבנתי פקודה' : '') : 'הפקודה: ${c.label}';
+          });
+        }
+      };
+    final err = await _listener.start();
+    if (err != null && mounted) setState(() => _status = err);
+  }
+
+  Future<void> _editWords(RobotAction a) async {
+    final ctl = TextEditingController(text: (s.extra[a.name] ?? []).join(', '));
+    final r = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('מילים משלכם ל"${actionInfo[a]!.name}"'),
+        content: TextField(controller: ctl, autofocus: true, decoration: const InputDecoration(hintText: 'למשל: טוס, יאללה, זוז', helperText: 'מפרידים בפסיק')),
+        actions: [FilledButton(onPressed: () => Navigator.pop(c, ctl.text), child: const Text('שמירה'))],
+      ),
+    );
+    if (r == null) return;
+    final words = r.split(RegExp('[,،]')).map((w) => w.trim()).where((w) => w.isNotEmpty).toList();
+    if (words.isEmpty) {
+      s.extra.remove(a.name);
+    } else {
+      s.extra[a.name] = words;
+    }
+    await _save();
+  }
+
+  Widget _cmd(String say, String does) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(width: 150, child: Text('"$say"', style: const TextStyle(fontWeight: FontWeight.w700))),
+          Expanded(child: Text(does, style: TextStyle(color: RK.muted))),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('פקודות קוליות')),
+      body: SafeArea(
+        child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
+          Text('מדברים אל הרובוט והוא מבצע! במסך המשחק לוחצים על 🎤 למעלה. הזיהוי משתמש בשירות הדיבור של הטלפון.',
+              style: TextStyle(fontSize: 16, color: RK.muted, height: 1.4)),
+          const SizedBox(height: 14),
+          // ---------- בדיקה ----------
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54), backgroundColor: _listener.active ? RK.red : RK.blue),
+                  onPressed: _toggleTest,
+                  icon: Icon(_listener.active ? Icons.mic_off : Icons.mic),
+                  label: Text(_listener.active ? 'הפסקת הבדיקה' : 'בדיקה: דברו ואראה מה הבנתי'),
+                ),
+                if (_status.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_status, textAlign: TextAlign.center)),
+                if (_heard.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text('שמעתי: "$_heard"', textAlign: TextAlign.center)),
+                if (_result.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(_result, textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                  ),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 14),
+          // ---------- הסבר ----------
+          const Text('מה אפשר להגיד', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 6),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                _cmd('קדימה / סע', 'נוסע קדימה'),
+                _cmd('אחורה / רוורס', 'נוסע אחורה'),
+                _cmd('ימינה / שמאלה', 'פונה'),
+                _cmd('עצור / די', 'עוצר מיד (תמיד עובד)'),
+                _cmd('רקוד, סובב, קפוץ', 'ריקוד, סיבוב, קפיצה'),
+                _cmd('נופף / שלום, הנהן', 'מנופף, מהנהן'),
+                _cmd('צפצף', 'צפצוף'),
+                _cmd('אדום / ירוק / כחול…', 'מחליף צבע נורה (גם תכלת, סגול, לבן)'),
+                _cmd('כבה', 'מכבה את הנורה'),
+                _cmd('נגן מנגינה', 'מנגינה בטלפון וברובוט'),
+                _cmd('כתוב שלום', 'כותב על מסך הבקר (עברית או אנגלית)'),
+                _cmd('קדימה 3 פעמים', 'חוזר על הפעולה (עד 10)'),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text('טיפים: מדברים ברור וקרוב לטלפון. בכיתה רועשת כדאי להפעיל "מילת הפעלה". אם הזיהוי לא עובד — בהגדרות הטלפון בודקים ש"זיהוי דיבור של Google" מותקן ושהעברית הורדה (עובד גם בלי אינטרנט).',
+              style: TextStyle(fontSize: 14, color: RK.muted, height: 1.4)),
+          const SizedBox(height: 18),
+          // ---------- מתקדם ----------
+          const Text('הגדרות מתקדמות', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 6),
+          Card(
+            child: Column(children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: SegmentedButton<String>(
+                  segments: const [ButtonSegment(value: 'he', label: Text('עברית')), ButtonSegment(value: 'en', label: Text('English'))],
+                  selected: {s.lang},
+                  onSelectionChanged: (v) {
+                    s.lang = v.first;
+                    _save();
+                  },
+                ),
+              ),
+              SwitchListTile(
+                title: const Text('מילת הפעלה'),
+                subtitle: Text('הרובוט מגיב רק כשאומרים קודם "${s.wake}" (חוץ מ"עצור")'),
+                value: s.wakeWord,
+                onChanged: (v) {
+                  s.wakeWord = v;
+                  _save();
+                },
+              ),
+              if (s.wakeWord)
+                ListTile(
+                  title: const Text('המילה'),
+                  subtitle: Text(s.wake),
+                  trailing: const Icon(Icons.edit),
+                  onTap: () async {
+                    final ctl = TextEditingController(text: s.wake);
+                    final r = await showDialog<String>(
+                      context: context,
+                      builder: (c) => AlertDialog(
+                        title: const Text('מילת הפעלה'),
+                        content: TextField(controller: ctl, autofocus: true, maxLength: 16),
+                        actions: [FilledButton(onPressed: () => Navigator.pop(c, ctl.text.trim()), child: const Text('שמירה'))],
+                      ),
+                    );
+                    if (r != null && r.isNotEmpty) {
+                      s.wake = r;
+                      _save();
+                    }
+                  },
+                ),
+              SwitchListTile(
+                title: const Text('הקשבה רציפה'),
+                subtitle: const Text('ממשיך להקשיב אחרי כל פקודה. כבוי = לוחצים 🎤 לכל פקודה'),
+                value: s.continuous,
+                onChanged: (v) {
+                  s.continuous = v;
+                  _save();
+                },
+              ),
+              SwitchListTile(
+                title: const Text('מספר פעמים'),
+                subtitle: const Text('"קדימה 3 פעמים" חוזר על הפעולה'),
+                value: s.numbers,
+                onChanged: (v) {
+                  s.numbers = v;
+                  _save();
+                },
+              ),
+              SwitchListTile(
+                title: const Text('להציג על הבקר מה הובן'),
+                subtitle: const Text('שם הפקודה מופיע על מסך הבקר'),
+                value: s.speakBack,
+                onChanged: (v) {
+                  s.speakBack = v;
+                  _save();
+                },
+              ),
+            ]),
+          ),
+          const SizedBox(height: 10),
+          const Text('מילים משלכם', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+          Text('אפשר להוסיף לכל פקודה מילים נוספות — גם שמות מצחיקים.', style: TextStyle(color: RK.muted)),
+          const SizedBox(height: 6),
+          Card(
+            child: Column(children: [
+              for (final a in RobotAction.values)
+                ListTile(
+                  dense: true,
+                  leading: Text(actionInfo[a]!.emoji, style: const TextStyle(fontSize: 22)),
+                  title: Text(actionInfo[a]!.name),
+                  subtitle: Text((s.extra[a.name] ?? []).isEmpty ? '—' : s.extra[a.name]!.join(', ')),
+                  trailing: const Icon(Icons.edit, size: 20),
+                  onTap: () => _editWords(a),
+                ),
+            ]),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: () {
+              s = VoiceSettings();
+              _save();
+            },
+            icon: const Icon(Icons.restart_alt),
+            label: const Text('חזרה להגדרות הרגילות'),
+          ),
+        ]),
+      ),
+    );
+  }
+}

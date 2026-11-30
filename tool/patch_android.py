@@ -7,6 +7,7 @@ m = man.read_text(encoding='utf-8')
 perms = '''
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false"/>
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation"/>
@@ -21,6 +22,7 @@ m = re.sub(r'android:label="[^"]*"', 'android:label="Aikeff"', m, count=1)
 if '<data android:scheme="https"' not in m:
     q = '''    <queries>
         <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent>
+        <intent><action android:name="android.speech.RecognitionService"/></intent>
     </queries>
 '''
     m = m.replace('</manifest>', q + '</manifest>')

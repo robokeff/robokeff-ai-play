@@ -127,7 +127,7 @@ class Block {
   Block copy() => Block.fromJson(toJson());
 }
 
-const ledNames = {0: 'כבוי', 1: 'אדום', 2: 'ירוק', 3: 'כחול', 4: 'צהוב', 5: 'תכלת', 6: 'סגול', 7: 'לבן'};
+const ledNames = {0: 'כבוי', 1: 'אדום', 2: 'ירוק', 3: 'כחול', 4: 'צהוב', 5: 'סגול', 6: 'תכלת', 7: 'לבן'};
 
 const motorNames = {
   RobotCommand.forward: 'נסיעה קדימה',
@@ -160,6 +160,17 @@ String describe(Block b) => switch (b.type) {
       BlockType.text => '🔤 על המסך: "${b.text}"${HebrewDisplay.hasHebrew(b.text) ? (b.scrolling ? ' (נע)' : '') : ''}',
     };
 
+/// אותה תוכנית בלי צלילים ומנגינות (כשבוחרים "צלילים רק בטלפון").
+List<Block> withoutSound(List<Block> bs) => [
+      for (final b in bs)
+        if (b.type != BlockType.beep && b.type != BlockType.melody && !(b.type == BlockType.action && b.action == RobotAction.beep))
+          b.isContainer
+              ? (b.copy()
+                ..body = withoutSound(b.body)
+                ..elseBody = withoutSound(b.elseBody))
+              : b,
+    ];
+
 class BlockProgram {
   String name;
   List<Block> blocks;
@@ -184,7 +195,7 @@ class BlockProgram {
   /// תוכניות לדוגמה — נקודת התחלה לילדים.
   static List<BlockProgram> examples() => [
         BlockProgram('ריקוד 3 פעמים', [
-          Block(BlockType.led, led: 6),
+          Block(BlockType.led, led: 5),
           Block(BlockType.repeat, times: 3, body: [
             Block(BlockType.action, action: RobotAction.dance),
             Block(BlockType.beep),

@@ -77,8 +77,8 @@ class M5Repl {
     LedColor(3, 'כחול', 0xFF2F6BFF, true),
     LedColor(4, 'צהוב', 0xFFFFD60A, true),
     LedColor(7, 'לבן', 0xFFFFFFFF, true),
-    LedColor(5, 'תכלת', 0xFF32D2F5, false),
-    LedColor(6, 'סגול', 0xFFBF5AF2, false),
+    LedColor(6, 'תכלת', 0xFF32D2F5, true), // נבדק ברובוט: 6 = תכלת
+    LedColor(5, 'סגול', 0xFFBF5AF2, true), // נבדק ברובוט: 5 = סגול
   ];
 
   /// קוד הפלטה לשילוב ערוצים דולקים (r,g,b). null = לא ידוע.
@@ -89,8 +89,8 @@ class M5Repl {
         (false, false, true) => 3,
         (true, true, false) => 4,
         (true, true, true) => 7,
-        (false, true, true) => 5, // ניסיוני
-        (true, false, true) => 6, // ניסיוני
+        (false, true, true) => 6, // תכלת (ירוק+כחול)
+        (true, false, true) => 5, // סגול (אדום+כחול)
       };
 
   /// צבע חופשי (RGB) בערבוב מהיר, בדיוק כמו "LED module RGB" באתר: מחזור של 20ms,
@@ -229,11 +229,16 @@ class M5MotorConfig {
   int get rightPort => leftPort == 1 ? 2 : 1;
 
   /// גלגל שמאל/ימין (-1..1) → מהירויות M1, M2 (שלמים, מוגבלים).
-  (int, int) toPorts(double left, double right) {
+  (int, int) toPorts(double left, double right) => _ports(left, right, full: true);
+
+  /// ג'ויסטיק: יחסי בדיוק לתנועת האגודל (בלי "קפיצה" למהירות מלאה).
+  (int, int) toPortsRaw(double left, double right) => _ports(left, right, full: false);
+
+  (int, int) _ports(double left, double right, {required bool full}) {
     final s = speed.clamp(0, maxSpeed);
     int lift(double v) {
       // כל פקודה אמיתית (קדימה/אחורה/פנייה) מקבלת את המהירות המלאה שנבחרה בסרגל
-      final f = v.abs() >= 0.5 ? v.sign : v.clamp(-1, 1) * 2;
+      final f = !full ? v.clamp(-1, 1) : (v.abs() >= 0.5 ? v.sign : v.clamp(-1, 1) * 2);
       final x = (f * s).round();
       if (x == 0) return 0;
       return x.abs() < minEffective ? x.sign * minEffective : x; // לא שולחים מהירות חלשה מדי

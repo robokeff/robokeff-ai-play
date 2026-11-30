@@ -16,6 +16,7 @@ dependencies:
   hand_landmarker: ^3.1.0
   flutter_blue_plus: ^1.35.5
   permission_handler: ^11.3.1
+  speech_to_text: ^7.0.0
   shared_preferences: ^2.3.2
   crypto: ^3.0.3
   qr_flutter: ^4.1.0

@@ -369,6 +369,20 @@ class M5BleController extends RobotController {
     await _exec(M5Repl.timedMotors(m1, m2, _bounded(maxDuration).inMilliseconds / 1000));
   }
 
+  /// ג'ויסטיק: גלגל שמאל/ימין (-1..1) ביחס ישיר, מוגבל בזמן.
+  Future<void> tank(double left, double right, {Duration maxDuration = const Duration(milliseconds: 1500)}) async {
+    _requireMotion();
+    final gen = _stopGeneration;
+    final (m1, m2) = config.toPortsRaw(left, right);
+    _log('joy M1=$m1 M2=$m2');
+    if (gen != _stopGeneration) return;
+    await _exec(M5Repl.timedMotors(m1, m2, _bounded(maxDuration).inMilliseconds / 1000));
+  }
+
+  /// מנגינה ברמקול של הבקר.
+  Future<void> playMelody(List<String> lines) => _exec('import rcu
+${lines.join('\n')}\n', timeout: const Duration(seconds: 30));
+
   /// בדיקת מנוע בודד (מסך בדיקות, גלגלים באוויר).
   Future<void> testMotor(int port, int speed, {double seconds = 1}) async {
     _requireMotion();

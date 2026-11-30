@@ -5,6 +5,9 @@ import '../game_engine/rules.dart';
 import '../gesture_rules/gesture.dart';
 import '../main.dart';
 import '../vision/camera_rules.dart';
+import '../vision/cards.dart';
+import 'advanced_steps.dart';
+import 'cards_screen.dart';
 import 'theme.dart';
 
 /// "הכללים שלי": הילד קובע מה הרובוט עושה כשהוא מראה כל סימן.
@@ -122,12 +125,89 @@ class _RulesScreenState extends State<RulesScreen> {
                       if (rules.actionsFor(g).length < RuleSet.maxSteps)
                         ActionChip(avatar: const Icon(Icons.add), label: const Text('הוספה'), onPressed: () => _pickAction(g)),
                     ]),
+                  const Divider(height: 22),
+                  AdvancedSteps(
+                    name: 'כשמראים: ${signName(g, modeKey)}',
+                    program: rules.programFor(g),
+                    actions: rules.effective(g),
+                    onChanged: (p) async {
+                      rules.setProgram(g, p);
+                      await _save();
+                    },
+                  ),
+                  if (rules.programFor(g) != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text('🧩 התוכנית המתקדמת רצה במקום הפעולות שלמעלה', style: TextStyle(fontSize: 13, color: RK.accentText)),
+                    ),
                   if (!rules.isContinuous(g) && rules.effective(g).isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
                       child: Text('רץ פעם אחת בכל פעם שמראים את הסימן', style: TextStyle(fontSize: 13, color: RK.muted)),
                     ),
                 ]),
+              ),
+            ),
+          // ---------- בטלפון וברובוט ----------
+          const SizedBox(height: 18),
+          const Text('בטלפון וברובוט', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 6),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('איפה מתנגנים צלילים ומנגינות?', style: TextStyle(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 8),
+                SegmentedButton<int>(
+                  segments: const [
+                    ButtonSegment(value: 0, label: Text('בשניהם'), icon: Icon(Icons.devices)),
+                    ButtonSegment(value: 1, label: Text('בטלפון'), icon: Icon(Icons.phone_android)),
+                    ButtonSegment(value: 2, label: Text('ברובוט'), icon: Icon(Icons.smart_toy)),
+                  ],
+                  selected: {app.soundTarget},
+                  onSelectionChanged: (v) async {
+                    await app.setSoundTarget(v.first);
+                    setState(() {});
+                  },
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('להציג את שם הכרטיס על מסך הבקר'),
+                  value: app.showCardNames,
+                  onChanged: (v) async {
+                    await app.setShowCardNames(v);
+                    setState(() {});
+                  },
+                ),
+                Text('בטלפון: הרובוט הווירטואלי זז, הנורה שלו מתחלפת, הטקסט מופיע על המסך. ברובוט: אותו דבר על הבקר האמיתי.',
+                    style: TextStyle(fontSize: 13, color: RK.muted, height: 1.4)),
+              ]),
+            ),
+          ),
+          // ---------- הכרטיסים ----------
+          const SizedBox(height: 18),
+          Row(children: [
+            const Expanded(child: Text('מה כל כרטיס עושה', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
+            TextButton.icon(
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CardsScreen())).then((_) => setState(() {})),
+              icon: const Icon(Icons.print, size: 18),
+              label: const Text('הדפסה'),
+            ),
+          ]),
+          Text('לוחצים על כרטיס כדי לקבוע מה הוא עושה.', style: TextStyle(color: RK.muted)),
+          const SizedBox(height: 6),
+          for (final c in robotCards)
+            Card(
+              child: ListTile(
+                dense: true,
+                leading: CircleAvatar(backgroundColor: cardCategoryColors[c.category], child: const Icon(Icons.qr_code_2, color: Colors.white, size: 20)),
+                title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text(cardSummary(c), style: TextStyle(color: cardIsCustom(c) ? RK.accentText : null)),
+                trailing: const Icon(Icons.edit),
+                onTap: () async {
+                  await editCard(context, c);
+                  if (mounted) setState(() {});
+                },
               ),
             ),
           const SizedBox(height: 8),

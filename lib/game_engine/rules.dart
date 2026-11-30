@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../blocks/blocks.dart';
 import '../gesture_rules/gesture.dart';
 import 'actions.dart';
 
@@ -11,7 +12,24 @@ class RuleSet {
 
   int level;
   final Map<Gesture, List<RobotAction>> rules;
-  RuleSet({this.level = 1, Map<Gesture, List<RobotAction>>? rules}) : rules = rules ?? defaults();
+  /// מתקדם: תוכנית בלוקים לסימן (נורה, מנועים, צליל, מנגינה, טקסט, חזרות). קודמת לפעולות.
+  final Map<Gesture, List<Block>> programs;
+  RuleSet({this.level = 1, Map<Gesture, List<RobotAction>>? rules, Map<Gesture, List<Block>>? programs})
+      : rules = rules ?? defaults(),
+        programs = programs ?? {};
+
+  List<Block>? programFor(Gesture g) {
+    final p = programs[g];
+    return p == null || p.isEmpty ? null : p;
+  }
+
+  void setProgram(Gesture g, List<Block>? p) {
+    if (p == null || p.isEmpty) {
+      programs.remove(g);
+    } else {
+      programs[g] = p;
+    }
+  }
 
   static Map<Gesture, List<RobotAction>> defaults() => {
         Gesture.openHand: [RobotAction.forward],
@@ -31,6 +49,7 @@ class RuleSet {
 
   /// פעולת תנועה אחת = מתמשכת (כל עוד מראים). אחרת = תוכנית שרצה פעם אחת.
   bool isContinuous(Gesture g) {
+    if (programFor(g) != null) return false;
     final a = effective(g);
     return a.length == 1 && motionActions.contains(a.first);
   }
@@ -48,6 +67,7 @@ class RuleSet {
   Map<String, dynamic> toJson() => {
         'level': level,
         'rules': {for (final e in rules.entries) e.key.name: e.value.map((a) => a.name).toList()},
+        'programs': {for (final e in programs.entries) e.key.name: e.value.map((b) => b.toJson()).toList()},
       };
 
   static RuleSet fromJson(Map<String, dynamic> j) {
@@ -58,7 +78,16 @@ class RuleSet {
       if (g == null || g == Gesture.none) continue;
       r[g] = (e.value as List).map((n) => RobotAction.values.where((a) => a.name == n).firstOrNull).whereType<RobotAction>().take(maxSteps).toList();
     }
-    return RuleSet(level: (j['level'] as int? ?? 1).clamp(1, 2), rules: r);
+    final progs = <Gesture, List<Block>>{};
+    for (final e in ((j['programs'] as Map<String, dynamic>?) ?? {}).entries) {
+      final g = Gesture.values.where((x) => x.name == e.key).firstOrNull;
+      if (g == null || g == Gesture.none) continue;
+      try {
+        final l = (e.value as List).map((b) => Block.fromJson(b as Map<String, dynamic>)).toList();
+        if (l.isNotEmpty) progs[g] = l;
+      } catch (_) {}
+    }
+    return RuleSet(level: (j['level'] as int? ?? 1).clamp(1, 2), rules: r, programs: progs);
   }
 
   String encode() => jsonEncode(toJson());

@@ -8,6 +8,7 @@ import 'connect_screen.dart';
 import 'hand_magic_screen.dart';
 import 'rules_screen.dart';
 import 'theme.dart';
+import 'voice_screen.dart';
 import 'welcome_screen.dart' show shareApp;
 import '../vision/camera_rules.dart';
 
@@ -49,6 +50,22 @@ class ModeScreen extends StatelessWidget {
               subtitle: 'מתחברים ב-Bluetooth לבקר. התנועה עדיין בבדיקות חומרה.',
               icon: Icons.bluetooth,
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ConnectScreen())),
+            ),
+            const SizedBox(height: 14),
+            _ModeCard(
+              color: const Color(0xFF1F8A5B),
+              title: 'שלט ג\'ויסטיק',
+              subtitle: 'נוהגים ברובוט עם האגודל — ברובוט הווירטואלי, וב-M5 כשהוא מחובר.',
+              icon: Icons.sports_esports,
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => HandMagicScreen(useM5: app.m5.isConnected, startJoystick: true))),
+            ),
+            const SizedBox(height: 14),
+            _ModeCard(
+              color: const Color(0xFFB45309),
+              title: 'פקודות קוליות',
+              subtitle: 'אומרים "קדימה", "עצור", "אדום" או "כתוב שלום" — הסבר, בדיקה והגדרות מתקדמות.',
+              icon: Icons.mic,
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const VoiceScreen())),
             ),
             const SizedBox(height: 14),
             _ModeCard(
