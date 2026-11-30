@@ -46,6 +46,18 @@ void main() {
     expect(isValidPin('12a4'), isFalse);
   });
   test('הקוד לא נשמר כטקסט', () => expect(kid.pinHash!.contains('1234'), isFalse));
+  test('בחירת APK לפי מעבד', () {
+    final n = ['Aikeff-8-arm64.apk', 'Aikeff-8-arm32.apk'];
+    expect(Updater.pickApk(n, 'arm64'), 'Aikeff-8-arm64.apk');
+    expect(Updater.pickApk(n, 'arm32'), 'Aikeff-8-arm32.apk');
+    expect(Updater.pickApk(['Aikeff-7.apk'], 'arm64'), 'Aikeff-7.apk');
+    expect(Updater.pickApk(['notes.txt'], 'arm64'), isNull);
+  });
+  test('מספר בנייה בלי תוספת המעבד', () {
+    expect(Updater.buildFromVersionCode(2008), 8);
+    expect(Updater.buildFromVersionCode(1008), 8);
+    expect(Updater.buildFromVersionCode(7), 7);
+  });
   test('מספר בנייה מתג', () {
     expect(Updater.buildFromTag('build-42'), 42);
     expect(Updater.buildFromTag('v1.0'), isNull);

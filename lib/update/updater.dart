@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ffi' show Abi;
 
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
@@ -22,10 +23,20 @@ class Updater {
     return m == null ? null : int.parse(m.group(1)!);
   }
 
+  static int buildFromVersionCode(int code) => code % 1000;
+
+  /// בוחר את ה-APK שמתאים למעבד; אם אין — APK כללי.
+  static String? pickApk(List<String> names, String abi) {
+    final apks = names.where((n) => n.endsWith('.apk')).toList();
+    if (apks.isEmpty) return null;
+    return apks.firstWhere((n) => n.endsWith('-$abi.apk'), orElse: () => apks.firstWhere((n) => !n.contains('-arm'), orElse: () => apks.first));
+  }
+
   static Future<UpdateInfo?> check() async {
     try {
       final info = await PackageInfo.fromPlatform();
-      final local = int.tryParse(info.buildNumber) ?? 0;
+      // ב-split-per-abi אנדרואיד מוסיף 1000/2000 למספר הבנייה — משווים רק את המספר עצמו
+      final local = buildFromVersionCode(int.tryParse(info.buildNumber) ?? 0);
       final res = await http
           .get(Uri.parse('https://api.github.com/repos/$repo/releases/latest'), headers: {'Accept': 'application/vnd.github+json'})
           .timeout(const Duration(seconds: 8));
@@ -34,10 +45,12 @@ class Updater {
       final remote = buildFromTag(j['tag_name'] as String? ?? '');
       if (remote == null || remote <= local) return null;
       final assets = (j['assets'] as List? ?? []).cast<Map<String, dynamic>>();
-      final apk = assets.where((a) => (a['name'] as String).endsWith('.apk')).toList();
-      if (apk.isEmpty) return null;
+      final names = assets.map((a) => a['name'] as String).toList();
+      final pick = pickApk(names, Abi.current() == Abi.androidArm ? 'arm32' : 'arm64');
+      if (pick == null) return null;
+      final asset = assets.firstWhere((a) => a['name'] == pick);
       return UpdateInfo(remote, j['name'] as String? ?? 'גרסה $remote', j['body'] as String? ?? '',
-          Uri.parse(apk.first['browser_download_url'] as String));
+          Uri.parse(asset['browser_download_url'] as String));
     } catch (_) {
       return null; // בלי אינטרנט — ממשיכים כרגיל
     }
