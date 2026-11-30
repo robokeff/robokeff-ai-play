@@ -968,6 +968,82 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     }
   }
 
+  /// שלט גדול ורספונסיבי: ג'ויסטיק, חיצים גדולים (מחזיקים = נוסע), עצור, צפצוף ונורה.
+  Widget _bigRemote({bool compact = false}) => LayoutBuilder(builder: (context, box) {
+        final w = box.maxWidth, h = box.maxHeight;
+        final wide = w > h * 1.1; // טאבלט / מסך רחב
+        // גודל כפתור חץ: מתאים לרוחב ולגובה, לפחות 60 (נוח לאצבע של ילד)
+        final btn = (wide ? math.min(w * 0.13, h * 0.28) : math.min((w - 40) / 3.2, h * (compact ? 0.30 : 0.17))).clamp(60.0, 140.0).toDouble();
+        final joy = (wide ? math.min(w * 0.32, h * 0.8) : math.min(w * 0.6, h * (compact ? 0.9 : 0.38))).clamp(150.0, 320.0).toDouble();
+        final dpad = Column(mainAxisSize: MainAxisSize.min, children: [
+          _HoldBtn(Icons.arrow_upward, size: btn, onDown: () => _press(const Offset(0, 1)), onUp: _joyRelease),
+          SizedBox(height: btn * 0.08),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            _HoldBtn(Icons.turn_left, size: btn, onDown: () => _press(const Offset(-1, 0)), onUp: _joyRelease),
+            SizedBox(width: btn * 0.08),
+            SizedBox(
+              width: btn,
+              height: btn,
+              child: FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: RK.red, padding: EdgeInsets.zero, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(btn * 0.25))),
+                onPressed: _emergencyStop,
+                child: FittedBox(child: Padding(padding: const EdgeInsets.all(6), child: Text(_emergency ? 'שחרור' : 'עצור', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)))),
+              ),
+            ),
+            SizedBox(width: btn * 0.08),
+            _HoldBtn(Icons.turn_right, size: btn, onDown: () => _press(const Offset(1, 0)), onUp: _joyRelease),
+          ]),
+          SizedBox(height: btn * 0.08),
+          _HoldBtn(Icons.arrow_downward, size: btn, onDown: () => _press(const Offset(0, -1)), onUp: _joyRelease),
+        ]);
+        final extras = Row(mainAxisSize: MainAxisSize.min, children: [
+          SizedBox(width: btn * 1.5, height: btn * 0.75, child: _JoyBtn('🔔', 'צפצוף', onTap: _beep)),
+          SizedBox(width: btn * 0.15),
+          SizedBox(width: btn * 1.5, height: btn * 0.75, child: _JoyBtn('💡', 'נורה', onTap: _toggleLed)),
+        ]);
+        final status = Text(
+            app.m5.isConnected
+                ? (app.m5.fastMode ? '⚡ שלט מהיר פעיל' : (app.m5.driverUnsupported ? 'שלט רגיל' : 'מכינים שלט מהיר…'))
+                : 'רובוט במסך · מחזיקים חץ או מזיזים את העיגול',
+            style: TextStyle(fontSize: 13, color: RK.muted));
+        final joystick = Joystick(size: joy, onChanged: _joyMove, onReleased: _joyRelease);
+        if (compact) {
+          // מתחת לרובוט במסך: ג'ויסטיק + חיצים בשורה אחת
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+            child: FittedBox(
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Joystick(size: math.min(joy, h - 16), onChanged: _joyMove, onReleased: _joyRelease),
+                const SizedBox(width: 16),
+                Column(mainAxisSize: MainAxisSize.min, children: [dpad, const SizedBox(height: 8), extras]),
+              ]),
+            ),
+          );
+        }
+        return Container(
+          margin: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(color: RK.navy, borderRadius: BorderRadius.circular(24)),
+          child: FittedBox(
+            child: wide
+                ? Row(mainAxisSize: MainAxisSize.min, children: [
+                    joystick,
+                    const SizedBox(width: 28),
+                    Column(mainAxisSize: MainAxisSize.min, children: [dpad, const SizedBox(height: 12), extras, const SizedBox(height: 6), status]),
+                  ])
+                : Column(mainAxisSize: MainAxisSize.min, children: [
+                    status,
+                    const SizedBox(height: 6),
+                    joystick,
+                    const SizedBox(height: 14),
+                    dpad,
+                    const SizedBox(height: 12),
+                    extras,
+                  ]),
+          ),
+        );
+      });
+
   // ---- כפתורי השלט ----
   int _ledIdx = 0;
   static const _ledCycle = [1, 2, 3, 4, 6, 5, 7, 0];
@@ -1416,19 +1492,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
           // הזירה ממלאת את המסך; המצלמה בחלון צף שאפשר להזיז ולשנות גודל.
           // בשלט עם רובוט אמיתי — בלי סימולציה (רק הרובוט האמיתי זז)
           if (_joy && app.m5.isConnected)
-            Expanded(
-              child: Container(
-                margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-                decoration: BoxDecoration(color: RK.navy, borderRadius: BorderRadius.circular(22)),
-                alignment: Alignment.center,
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(Icons.smart_toy, size: 72, color: _robotColor),
-                  const SizedBox(height: 8),
-                  Text('שולטים ברובוט האמיתי', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: RK.text)),
-                  if (_toast != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_toast!, style: const TextStyle(fontSize: 20))),
-                ]),
-              ),
-            )
+            Expanded(child: _bigRemote())
           else
           Expanded(
             child: Container(
@@ -1453,51 +1517,10 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
               ]),
             ),
           ),
-          if (_joy)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-              child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-                Joystick(size: 176, onChanged: _joyMove, onReleased: _joyRelease),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: RK.red, minimumSize: const Size(0, 56)),
-                      onPressed: _emergencyStop,
-                      child: Text(_emergency ? 'שחרור' : 'עצור!', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(children: [
-                      Expanded(child: _JoyBtn('🔔', 'צפצוף', onTap: _beep)),
-                      const SizedBox(width: 6),
-                      Expanded(child: _JoyBtn('💡', 'נורה', onTap: _toggleLed)),
-                    ]),
-                    const SizedBox(height: 6),
-                    // כפתורי כיוון: מחזיקים = נוסע, עוזבים = עוצר
-                    Row(children: [
-                      Expanded(child: _HoldBtn(Icons.turn_left, onDown: () => _press(const Offset(-1, 0)), onUp: _joyRelease)),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Column(children: [
-                          _HoldBtn(Icons.arrow_upward, onDown: () => _press(const Offset(0, 1)), onUp: _joyRelease),
-                          const SizedBox(height: 4),
-                          _HoldBtn(Icons.arrow_downward, onDown: () => _press(const Offset(0, -1)), onUp: _joyRelease),
-                        ]),
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(child: _HoldBtn(Icons.turn_right, onDown: () => _press(const Offset(1, 0)), onUp: _joyRelease)),
-                    ]),
-                    const SizedBox(height: 4),
-                    Text(
-                        app.m5.isConnected
-                            ? (app.m5.fastMode ? '⚡ שלט מהיר פעיל' : (app.m5.driverUnsupported ? 'שלט רגיל (הבקר לא תומך בשלט המהיר)' : 'מכינים שלט מהיר…'))
-                            : 'מזיזים את העיגול או מחזיקים חץ. עוזבים = עוצר.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 12, color: RK.muted)),
-                  ]),
-                ),
-              ]),
-            )
+          if (_joy && !app.m5.isConnected)
+            SizedBox(height: math.min(260, MediaQuery.sizeOf(context).height * 0.34), child: _bigRemote(compact: true))
+          else if (_joy)
+            const SizedBox(height: 8)
           else
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
@@ -1934,26 +1957,49 @@ class _JoyBtn extends StatelessWidget {
   const _JoyBtn(this.emoji, this.label, {required this.onTap});
   @override
   Widget build(BuildContext context) => FilledButton.tonal(
-        style: FilledButton.styleFrom(minimumSize: const Size(0, 46), padding: EdgeInsets.zero),
+        style: FilledButton.styleFrom(minimumSize: const Size(0, 46), padding: EdgeInsets.zero, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
         onPressed: onTap,
-        child: Text('$emoji $label', style: const TextStyle(fontSize: 15)),
+        child: FittedBox(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Text('$emoji $label', style: const TextStyle(fontSize: 20)))),
       );
 }
 
 /// כפתור "מחזיקים = נוסע, עוזבים = עוצר".
-class _HoldBtn extends StatelessWidget {
+class _HoldBtn extends StatefulWidget {
   final IconData icon;
   final VoidCallback onDown, onUp;
-  const _HoldBtn(this.icon, {required this.onDown, required this.onUp});
+  final double size;
+  const _HoldBtn(this.icon, {required this.onDown, required this.onUp, this.size = 64});
+  @override
+  State<_HoldBtn> createState() => _HoldBtnState();
+}
+
+class _HoldBtnState extends State<_HoldBtn> {
+  bool _down = false;
+  void _set(bool d) => setState(() => _down = d);
   @override
   Widget build(BuildContext context) => GestureDetector(
-        onTapDown: (_) => onDown(),
-        onTapUp: (_) => onUp(),
-        onTapCancel: onUp,
-        child: Container(
-          height: 40,
-          decoration: BoxDecoration(color: RK.blue, borderRadius: BorderRadius.circular(12)),
-          child: Icon(icon, color: Colors.white, size: 26),
+        onTapDown: (_) {
+          _set(true);
+          widget.onDown();
+        },
+        onTapUp: (_) {
+          _set(false);
+          widget.onUp();
+        },
+        onTapCancel: () {
+          _set(false);
+          widget.onUp();
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 80),
+          width: widget.size,
+          height: widget.size,
+          decoration: BoxDecoration(
+            color: _down ? RK.orange : RK.blue,
+            borderRadius: BorderRadius.circular(widget.size * 0.25),
+            boxShadow: _down ? null : const [BoxShadow(color: Colors.black26, blurRadius: 6, offset: Offset(0, 3))],
+          ),
+          child: Icon(widget.icon, color: Colors.white, size: widget.size * 0.55),
         ),
       );
 }
