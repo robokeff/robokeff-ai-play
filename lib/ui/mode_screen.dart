@@ -6,6 +6,7 @@ import 'cards_screen.dart';
 import 'gallery_screen.dart';
 import 'connect_screen.dart';
 import 'hand_magic_screen.dart';
+import 'robot_guide_screen.dart';
 import 'rules_screen.dart';
 import 'theme.dart';
 import 'voice_screen.dart';
@@ -66,6 +67,14 @@ class ModeScreen extends StatelessWidget {
               subtitle: 'אומרים "קדימה", "עצור", "אדום" או "כתוב שלום" — הסבר, בדיקה והגדרות מתקדמות.',
               icon: Icons.mic,
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const VoiceScreen())),
+            ),
+            const SizedBox(height: 14),
+            _ModeCard(
+              color: const Color(0xFF0B4F8A),
+              title: 'הכירו את רובוט M5',
+              subtitle: 'הבקר, יציאות P1–P3 ו-M1–M2, מסך הלד, בטיחות ופתרון תקלות — עם מפת חיבורים.',
+              icon: Icons.menu_book,
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RobotGuideScreen())),
             ),
             const SizedBox(height: 14),
             _ModeCard(
