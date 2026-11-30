@@ -47,9 +47,10 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
   Gesture _fired = Gesture.none;
   // חלון המצלמה הצף
   Offset? _camPos;
-  double _camScale = 0.45; // חלק מרוחב הזירה
+  double _camScale = 0.42; // חלק מרוחב המסך
   bool _camOpen = true;
-  Offset _camShown = Offset.zero; // המיקום שמוצג בפועל (אחרי הגבלה לזירה)
+  Offset _camShown = Offset.zero; // המיקום שמוצג בפועל (אחרי הגבלה למסך)
+  double _screenW = 400;
   String _detail = '';
   StreamSubscription<VisionResult>? _handSub;
   Timer? _loop;
@@ -449,8 +450,8 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
               child: Row(children: [
                 const Icon(Icons.drag_indicator, color: Colors.white54, size: 20),
                 const Expanded(child: Text('מצלמה', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600))),
-                _camButton(Icons.remove, 'להקטין', () => setState(() => _camScale = (_camScale - 0.15).clamp(0.3, 1.0))),
-                _camButton(Icons.add, 'להגדיל', () => setState(() => _camScale = (_camScale + 0.15).clamp(0.3, 1.0))),
+                _camButton(Icons.remove, 'להקטין', () => setState(() => _camScale = (_camScale - 0.15).clamp(0.28, 1.0))),
+                _camButton(Icons.add, 'להגדיל', () => setState(() => _camScale = (_camScale + 0.15).clamp(0.28, 1.0))),
                 _camButton(Icons.close_fullscreen, 'למזער', () => setState(() => _camOpen = false)),
               ]),
             ),
@@ -481,6 +482,32 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
                     ),
                   ),
                 CustomPaint(painter: _HandPainter(_hand, mirrored: tracker.frontCamera)),
+                // ידית שינוי גודל: גוררים את הפינה
+                Positioned(
+                  right: 0,
+                  bottom: 0,
+                  child: GestureDetector(
+                    onPanUpdate: (d) => setState(() {
+                      final delta = (d.delta.dx + d.delta.dy) / 2;
+                      _camScale = (_camScale + delta / _screenW).clamp(0.28, 1.0);
+                    }),
+                    child: Semantics(
+                      label: 'שינוי גודל המצלמה',
+                      child: Container(
+                        width: 44,
+                        height: 44,
+                        alignment: Alignment.bottomRight,
+                        padding: const EdgeInsets.all(4),
+                        child: Container(
+                          width: 26,
+                          height: 26,
+                          decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(8)),
+                          child: const Icon(Icons.open_in_full, size: 16, color: Colors.white),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ]),
             ),
           ),
@@ -527,7 +554,17 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
         ],
       ),
       body: SafeArea(
-        child: Column(children: [
+        child: LayoutBuilder(builder: (context, screen) {
+          final side = (screen.maxWidth * _camScale).clamp(110.0, math.min(screen.maxWidth, screen.maxHeight - 40) - 4).toDouble();
+          final pos = _camPos ?? Offset(screen.maxWidth - side - 16, 120);
+          final clamped = Offset(
+            pos.dx.clamp(0.0, math.max(0.0, screen.maxWidth - (_camOpen ? side : 120))).toDouble(),
+            pos.dy.clamp(0.0, math.max(0.0, screen.maxHeight - (_camOpen ? side + 40 : 44))).toDouble(),
+          );
+          _camShown = clamped;
+          _screenW = screen.maxWidth;
+          return Stack(children: [
+            Positioned.fill(child: Column(children: [
           SizedBox(
             height: 50,
             child: ListView(
@@ -587,32 +624,18 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
               margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
               clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(color: RK.cream, borderRadius: BorderRadius.circular(22)),
-              child: LayoutBuilder(builder: (context, box) {
-                final side = (box.maxWidth * _camScale).clamp(110.0, math.min(box.maxWidth, box.maxHeight) - 8);
-                final pos = _camPos ?? Offset(box.maxWidth - side - 10, 10);
-                final clamped = Offset(
-                  pos.dx.clamp(0.0, math.max(0.0, box.maxWidth - (_camOpen ? side : 120))),
-                  pos.dy.clamp(0.0, math.max(0.0, box.maxHeight - (_camOpen ? side + 40 : 44))),
-                );
-                _camShown = clamped;
-                return Stack(children: [
-                  Positioned.fill(
-                      child: CustomPaint(painter: _figure ? HumanoidPainter(human, _figStarX) : _ArenaPainter(robot, game))),
-                  if (_toast != null)
-                    Center(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-                        decoration: BoxDecoration(color: RK.nightFixed, borderRadius: BorderRadius.circular(16)),
-                        child: Text(_toast!, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white)),
-                      ),
+              child: Stack(children: [
+                Positioned.fill(
+                    child: CustomPaint(painter: _figure ? HumanoidPainter(human, _figStarX) : _ArenaPainter(robot, game))),
+                if (_toast != null)
+                  Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                      decoration: BoxDecoration(color: RK.nightFixed, borderRadius: BorderRadius.circular(16)),
+                      child: Text(_toast!, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white)),
                     ),
-                  Positioned(
-                    left: clamped.dx,
-                    top: clamped.dy,
-                    child: _camOpen ? _cameraWindow(cam, side) : _cameraPill(),
                   ),
-                ]);
-              }),
+              ]),
             ),
           ),
           Padding(
@@ -632,7 +655,15 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
               ),
             ]),
           ),
-        ]),
+            ])),
+            // חלון המצלמה צף מעל כל המסך
+            Positioned(
+              left: clamped.dx,
+              top: clamped.dy,
+              child: _camOpen ? _cameraWindow(cam, side) : _cameraPill(),
+            ),
+          ]);
+        }),
       ),
     );
   }
