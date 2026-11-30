@@ -16,13 +16,13 @@ class CameraModeInfo {
 
 const cameraModes = <CameraMode, CameraModeInfo>{
   CameraMode.hand: CameraModeInfo('יד', 'הראו כף יד למצלמה', [('יד פתוחה', 'קדימה'), ('אגרוף', 'עצור'), ('יד בצד', 'פנייה')]),
-  CameraMode.face: CameraModeInfo('פנים', 'הסתכלו למצלמה', [('ראש ישר', 'קדימה'), ('הטיית ראש לצד', 'פנייה'), ('הסתכלות למטה', 'עצור')]),
+  CameraMode.face: CameraModeInfo('פנים', 'הסתכלו למצלמה', [('ראש ישר', 'קדימה'), ('סיבוב או הטיית ראש', 'פנייה'), ('הסתכלות למטה', 'עצור')]),
   CameraMode.expressions: CameraModeInfo('הבעות', 'חייכו למצלמה', [('חיוך', 'קדימה'), ('עיניים עצומות', 'עצור'), ('קריצה', 'פנייה')]),
   CameraMode.pose: CameraModeInfo('גוף', 'עמדו רחוק כך שכל פלג הגוף העליון בתמונה', [('שתי ידיים למעלה', 'קדימה'), ('יד אחת לצד', 'פנייה'), ('ידיים למטה', 'עצור')]),
   CameraMode.jump: CameraModeInfo('קפיצה', 'עמדו רחוק וקפצו במקום', [('קפיצה', 'דהירה קצרה'), ('עומדים', 'עצור')]),
-  CameraMode.color: CameraModeInfo('צבעים', 'הראו כרטיס צבעוני במרכז המסך', [('ירוק', 'קדימה'), ('אדום', 'עצור'), ('כחול', 'שמאלה'), ('צהוב', 'ימינה')]),
+  CameraMode.color: CameraModeInfo('צבעים', 'הראו כרטיס צבעוני במרכז המסך', [('ירוק', 'קדימה'), ('אדום', 'עצור'), ('כחול', 'שמאלה'), ('צהוב', 'ימינה'), ('כל צבע', 'הרובוט נצבע בו')]),
   CameraMode.cards: CameraModeInfo('כרטיסים', 'הראו כרטיס Robokeff עם קוד QR', [('תמרורים', 'עצור, סע, פנה'), ('מספרים', 'צעדים קדימה'), ('צורות', 'נוסע בצורה'), ('חיות ודמויות', 'תנועה מיוחדת')]),
-  CameraMode.ball: CameraModeInfo('כדור', 'הראו כדור כתום או אדום', [('כדור באמצע', 'קדימה'), ('כדור בצד', 'פנייה'), ('כדור קרוב מאוד', 'עצור')]),
+  CameraMode.ball: CameraModeInfo('כדור', 'הראו כדור צבעוני', [('כדור באמצע', 'קדימה'), ('כדור בצד', 'פנייה'), ('כדור קרוב מאוד', 'עצור')]),
 };
 
 // ---------------- צבע ----------------
@@ -104,22 +104,48 @@ class YuvFrame {
   return n == 0 ? (0, 0, 0) : (r ~/ n, g ~/ n, b ~/ n);
 }
 
-/// מוצא "כדור" כתום/אדום: מרכז (x 0..1) וגודל (חלק מהתמונה).
-(double, double)? findBall(YuvFrame f, {int step = 8}) {
-  var sx = 0.0, count = 0, total = 0;
+/// כדור שזוהה: מרכז (x 0..1), גודל (חלק מהתמונה) וצבע ממוצע.
+class BallInfo {
+  final double cx, area;
+  final int r, g, b;
+  const BallInfo(this.cx, this.area, this.r, this.g, this.b);
+  int get argb => 0xFF000000 | (r << 16) | (g << 8) | b;
+}
+
+/// מוצא כדור צבעוני בכל צבע: הגוון הרווי השכיח ביותר בתמונה (לפחות 1% ממנה).
+BallInfo? findColoredBall(YuvFrame f, {int step = 8}) {
+  final bins = List.generate(12, (_) => <(int, int, int, int)>[]); // 12 גוונים × 30°
+  var total = 0;
   for (var yy = 0; yy < f.height; yy += step) {
     for (var x = 0; x < f.width; x += step) {
       total++;
       final (r, g, b) = f.rgbAt(x, yy);
       final (h, s, v) = rgbToHsv(r, g, b);
-      if (s > 0.5 && v > 0.3 && (h < 35 || h > 340)) {
-        sx += x;
-        count++;
-      }
+      if (s > 0.5 && v > 0.3) bins[(h ~/ 30) % 12].add((x, r, g, b));
     }
   }
-  if (total == 0 || count / total < 0.01) return null;
-  return (sx / count / f.width, count / total);
+  if (total == 0) return null;
+  var best = 0;
+  for (var i = 1; i < 12; i++) {
+    if (bins[i].length > bins[best].length) best = i;
+  }
+  final px = bins[best];
+  if (px.length / total < 0.01) return null;
+  var sx = 0.0, sr = 0, sg = 0, sb = 0;
+  for (final (x, r, g, b) in px) {
+    sx += x;
+    sr += r;
+    sg += g;
+    sb += b;
+  }
+  final n = px.length;
+  return BallInfo(sx / n / f.width, n / total, sr ~/ n, sg ~/ n, sb ~/ n);
+}
+
+/// תאימות לאחור: מרכז וגודל בלבד.
+(double, double)? findBall(YuvFrame f, {int step = 8}) {
+  final b = findColoredBall(f, step: step);
+  return b == null ? null : (b.cx, b.area);
 }
 
 Gesture ballToGesture((double, double)? ball, {bool mirrored = true}) {
@@ -134,10 +160,13 @@ Gesture ballToGesture((double, double)? ball, {bool mirrored = true}) {
 
 // ---------------- פנים ----------------
 
-/// [roll] הטיית ראש בעלות (headEulerAngleZ), [pitch] הרמה/הורדה (X).
-Gesture classifyFace({required double roll, required double pitch, bool mirrored = true}) {
+/// תנועות ראש: [yaw] סיבוב ימינה/שמאלה (headEulerAngleY), [roll] הטיה לצד (Z), [pitch] הרמה/הורדה (X).
+Gesture classifyFace({required double roll, required double pitch, double yaw = 0, bool mirrored = true}) {
+  if (pitch < -15) return Gesture.fist; // מסתכלים למטה = עצור
+  final y = mirrored ? -yaw : yaw;
   final r = mirrored ? -roll : roll;
-  if (pitch < -15) return Gesture.fist; // מסתכלים למטה
+  // סיבוב ראש קודם (התנועה הטבעית), ואז הטיה
+  if (y.abs() >= 18) return y > 0 ? Gesture.handRight : Gesture.handLeft;
   if (r > 15) return Gesture.handRight;
   if (r < -15) return Gesture.handLeft;
   return Gesture.openHand;

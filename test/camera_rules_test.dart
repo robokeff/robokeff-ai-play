@@ -60,6 +60,21 @@ void main() {
     });
   });
 
+  group('כדור בכל צבע + צבע הכדור', () {
+    test('כדור כחול מזוהה, והצבע שלו כחול', () {
+      final b = findColoredBall(solid(80, 60, gray, spot: blue, spotX: 0.5, spotR: 0.15))!;
+      expect(b.b, greaterThan(b.r));
+      expect(b.b, greaterThan(b.g));
+      expect(ballToGesture((b.cx, b.area), mirrored: false), Gesture.openHand);
+    });
+    test('כדור ירוק משמאל = שמאלה', () {
+      final b = findColoredBall(solid(80, 60, gray, spot: green, spotX: 0.15, spotR: 0.12))!;
+      expect(b.g, greaterThan(b.r));
+      expect(ballToGesture((b.cx, b.area), mirrored: false), Gesture.handLeft);
+    });
+    test('צבע ARGB אטום', () => expect(const BallInfo(0.5, 0.1, 255, 0, 0).argb, 0xFFFF0000));
+  });
+
   group('פנים והבעות', () {
     test('ראש ישר = קדימה', () => expect(classifyFace(roll: 0, pitch: 0, mirrored: false), Gesture.openHand));
     test('הטיה = פנייה', () {
@@ -68,6 +83,12 @@ void main() {
     });
     test('מראה הופכת צדדים', () => expect(classifyFace(roll: 25, pitch: 0), Gesture.handLeft));
     test('מבט למטה = עצור', () => expect(classifyFace(roll: 0, pitch: -25), Gesture.fist));
+    test('סיבוב ראש = פנייה', () {
+      expect(classifyFace(roll: 0, pitch: 0, yaw: 30, mirrored: false), Gesture.handRight);
+      expect(classifyFace(roll: 0, pitch: 0, yaw: -30, mirrored: false), Gesture.handLeft);
+      expect(classifyFace(roll: 0, pitch: 0, yaw: 30), Gesture.handLeft); // מראה
+      expect(classifyFace(roll: 0, pitch: 0, yaw: 8, mirrored: false), Gesture.openHand); // תזוזה קטנה
+    });
     test('חיוך = קדימה', () => expect(classifyExpression(smile: 0.9, leftEye: 0.9, rightEye: 0.9), Gesture.openHand));
     test('עיניים עצומות = עצור', () => expect(classifyExpression(smile: 0.9, leftEye: 0.1, rightEye: 0.1), Gesture.fist));
     test('קריצה = פנייה', () => expect(classifyExpression(leftEye: 0.1, rightEye: 0.9), Gesture.handLeft));

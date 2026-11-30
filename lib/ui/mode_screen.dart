@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../main.dart';
+import 'cards_screen.dart';
 import 'connect_screen.dart';
 import 'hand_magic_screen.dart';
 import 'rules_screen.dart';
@@ -54,6 +55,14 @@ class ModeScreen extends StatelessWidget {
               subtitle: 'אתם קובעים מה הרובוט עושה בכל סימן — פעולה אחת או רצף.',
               icon: Icons.tune,
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RulesScreen())),
+            ),
+            const SizedBox(height: 14),
+            _ModeCard(
+              color: const Color(0xFFD7263D),
+              title: 'כרטיסי Aikeff',
+              subtitle: 'כל הכרטיסים שהרובוט מכיר: תמרורים, מספרים, צורות, חיות ודמויות — והדפסה.',
+              icon: Icons.style,
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CardsScreen())),
             ),            const SizedBox(height: 24),
             const Text('מצבי מצלמה', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
             const SizedBox(height: 4),

@@ -3,13 +3,17 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../robot_transport/humanoid.dart';
+import '../vision/camera_rules.dart';
 import 'theme.dart';
 
 /// מצייר את דמות האדם-רובוט בזירה, עם רצפה וכוכב לאיסוף.
 class HumanoidPainter extends CustomPainter {
   final Humanoid h;
   final double starX;
-  HumanoidPainter(this.h, this.starX);
+  final Color body;
+  final BallInfo? ball;
+  final bool mirrored;
+  HumanoidPainter(this.h, this.starX, {this.body = RK.blueFixed, this.ball, this.mirrored = true});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -31,6 +35,16 @@ class HumanoidPainter extends CustomPainter {
     }
     // כוכב
     _star(canvas, Offset(starX * size.width, floorY - size.height * 0.09), size.height * 0.06);
+    // הכדור שהמצלמה רואה — על הרצפה, באותו צבע ובאותו צד
+    final bl = ball;
+    if (bl != null) {
+      final cx = (mirrored ? 1 - bl.cx : bl.cx) * size.width;
+      final rad = size.height * (0.04 + (bl.area * 0.3).clamp(0.0, 0.05));
+      final c = Offset(cx, floorY - rad);
+      canvas.drawOval(Rect.fromCenter(center: Offset(cx, floorY + 2), width: rad * 2, height: rad * 0.5), Paint()..color = const Color(0x33000000));
+      canvas.drawCircle(c, rad, Paint()..color = Color(bl.argb));
+      canvas.drawCircle(c - Offset(rad * 0.35, rad * 0.35), rad * 0.3, Paint()..color = const Color(0x66FFFFFF));
+    }
 
     final unit = size.height / 10; // גובה הדמות ~5.6 יחידות
     final cx = h.x * size.width;
@@ -59,8 +73,8 @@ class HumanoidPainter extends CustomPainter {
     }
 
     // גוף
-    final body = RRect.fromRectAndRadius(Rect.fromLTWH(-unit * 0.9, -unit * 4.4, unit * 1.8, unit * 2.4), Radius.circular(unit * 0.5));
-    canvas.drawRRect(body, Paint()..color = RK.blueFixed);
+    final torso = RRect.fromRectAndRadius(Rect.fromLTWH(-unit * 0.9, -unit * 4.4, unit * 1.8, unit * 2.4), Radius.circular(unit * 0.5));
+    canvas.drawRRect(torso, Paint()..color = body);
     canvas.drawCircle(Offset(0, -unit * 3.4), unit * 0.25, Paint()..color = const Color(0xFFFFB347));
 
     // ידיים: 0 = למטה, π = למעלה
@@ -68,7 +82,7 @@ class HumanoidPainter extends CustomPainter {
     Offset arm(Offset s, double ang, double side) => s + Offset(side * math.sin(ang) * unit * 1.9, math.cos(ang) * unit * 1.9);
     final handL = arm(shoulderL, h.armL, -1), handR = arm(shoulderR, h.armR, 1);
     final armPaint = Paint()
-      ..color = RK.blueFixed
+      ..color = body
       ..strokeWidth = unit * 0.36
       ..strokeCap = StrokeCap.round;
     canvas.drawLine(shoulderL, handL, armPaint);
@@ -82,7 +96,7 @@ class HumanoidPainter extends CustomPainter {
     canvas.translate(0, -unit * 4.6);
     canvas.rotate(h.head);
     final headRect = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(0, -unit * 0.9), width: unit * 2.0, height: unit * 1.6), Radius.circular(unit * 0.5));
-    canvas.drawRRect(headRect, Paint()..color = RK.blueFixed);
+    canvas.drawRRect(headRect, Paint()..color = body);
     final visor = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(h.facing * unit * 0.12, -unit * 0.95), width: unit * 1.5, height: unit * 0.8), Radius.circular(unit * 0.35));
     canvas.drawRRect(visor, Paint()..color = RK.nightFixed);
     final eye = Paint()..color = RK.sky;

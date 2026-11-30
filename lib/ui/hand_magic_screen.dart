@@ -16,6 +16,7 @@ import '../robot_transport/robot_controller.dart';
 import '../vision/camera_rules.dart';
 import '../vision/cards.dart';
 import '../vision/vision_hub.dart';
+import 'cards_screen.dart';
 import 'humanoid_painter.dart';
 import 'rules_screen.dart';
 import 'theme.dart';
@@ -47,6 +48,11 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
   Gesture _fired = Gesture.none;
   // חלון המצלמה הצף
   Offset? _camPos;
+  // צבע הרובוט (מצב צבעים) והכדור (מצב כדור) ומסגרת הפנים
+  Color _robotColor = RK.blue;
+  BallInfo? _ball;
+  Rect? _faceBox;
+  int? _lastLed;
   double _camScale = 0.42; // חלק מרוחב המסך
   bool _camOpen = true;
   Offset _camShown = Offset.zero; // המיקום שמוצג בפועל (אחרי הגבלה למסך)
@@ -99,6 +105,9 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
           }
           return;
         }
+        _ball = _mode == CameraMode.ball ? r.ball : null;
+        _faceBox = (_mode == CameraMode.face || _mode == CameraMode.expressions) ? r.faceBox : null;
+        if (_mode == CameraMode.color && r.shownColor != null) _paintRobot(r.shownColor!);
         // הדמות מחקה ידיים (מצב גוף) וראש (מצב פנים)
         human.mimicL = _figure && _mode == CameraMode.pose ? r.armL : null;
         human.mimicR = _figure && _mode == CameraMode.pose ? r.armR : null;
@@ -128,6 +137,17 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
       if (isProgram) _runActions(_rules.effective(g), signName(g, _mode.name));
     }
     engine.feed(isProgram ? Gesture.none : g, DateTime.now());
+  }
+
+  /// הרובוט נצבע בצבע שמראים; ברובוט M5 גם הנורה מתחלפת (רק כשהצבע משתנה).
+  void _paintRobot(int argb) {
+    _robotColor = Color(argb);
+    final r = (argb >> 16) & 0xFF, g = (argb >> 8) & 0xFF, b = argb & 0xFF;
+    final code = r > g && r > b ? 1 : (g > b ? 2 : 3);
+    if (widget.useM5 && code != _lastLed) {
+      _lastLed = code;
+      app.m5.setLight(r, g, b).catchError((_) {});
+    }
   }
 
   Future<void> _openRules() async {
@@ -357,6 +377,9 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     human.stand();
     human.mimicL = human.mimicR = human.mimicHead = null;
     _fired = Gesture.none;
+    _ball = null;
+    _faceBox = null;
+    if (m != CameraMode.color) _robotColor = RK.blue;
     if (widget.useM5) _sendToM5(RobotCommand.stop);
     setState(() {
       _mode = m;
@@ -481,7 +504,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
                           textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: Colors.white)),
                     ),
                   ),
-                CustomPaint(painter: _HandPainter(_hand, mirrored: tracker.frontCamera)),
+                CustomPaint(painter: _HandPainter(_hand, mirrored: tracker.frontCamera, face: _faceBox)),
                 // ידית שינוי גודל: גוררים את הפינה
                 Positioned(
                   right: 0,
@@ -612,6 +635,16 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
               ),
             ]),
           ),
+          if (_mode == CameraMode.cards)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CardsScreen())),
+                icon: const Icon(Icons.style),
+                label: const Text('אילו כרטיסים הרובוט מכיר? · הדפסה'),
+              ),
+            ),
           if (_m5Note != null) _Banner(_m5Note!),
           // סטטוס: מה המצלמה רואה
           Padding(
@@ -626,7 +659,10 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
               decoration: BoxDecoration(color: RK.cream, borderRadius: BorderRadius.circular(22)),
               child: Stack(children: [
                 Positioned.fill(
-                    child: CustomPaint(painter: _figure ? HumanoidPainter(human, _figStarX) : _ArenaPainter(robot, game))),
+                    child: CustomPaint(
+                        painter: _figure
+                            ? HumanoidPainter(human, _figStarX, body: _robotColor, ball: _ball, mirrored: tracker.frontCamera)
+                            : _ArenaPainter(robot, game, body: _robotColor, ball: _ball, mirrored: tracker.frontCamera))),
                 if (_toast != null)
                   Center(
                     child: Container(
@@ -725,7 +761,8 @@ class _ConfidenceBar extends StatelessWidget {
 class _HandPainter extends CustomPainter {
   final List<Pt>? hand;
   final bool mirrored;
-  _HandPainter(this.hand, {required this.mirrored});
+  final Rect? face;
+  _HandPainter(this.hand, {required this.mirrored, this.face});
   static const _bones = [
     [0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12],
     [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [0, 17], [17, 18], [18, 19], [19, 20],
@@ -733,6 +770,16 @@ class _HandPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final fb = face;
+    if (fb != null) {
+      final r = Rect.fromLTRB(fb.left * size.width, fb.top * size.height, fb.right * size.width, fb.bottom * size.height);
+      canvas.drawRRect(
+          RRect.fromRectAndRadius(r, const Radius.circular(14)),
+          Paint()
+            ..color = RK.green
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3);
+    }
     final h = hand;
     if (h == null || h.length < 21) return;
     Offset o(Pt p) => Offset((mirrored ? 1 - p.x : p.x) * size.width, p.y * size.height);
@@ -755,7 +802,10 @@ class _HandPainter extends CustomPainter {
 class _ArenaPainter extends CustomPainter {
   final VirtualRobot robot;
   final HandMagicGame game;
-  _ArenaPainter(this.robot, this.game);
+  final Color body;
+  final BallInfo? ball;
+  final bool mirrored;
+  _ArenaPainter(this.robot, this.game, {this.body = RK.blue, this.ball, this.mirrored = true});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -784,11 +834,11 @@ class _ArenaPainter extends CustomPainter {
     canvas.save();
     canvas.translate(robot.x * size.width, robot.y * size.height);
     canvas.rotate(robot.heading);
-    final body = RRect.fromRectAndRadius(const Rect.fromLTWH(-22, -20, 44, 40), const Radius.circular(12));
-    final wheel = Paint()..color = RK.navy;
+    final shell = RRect.fromRectAndRadius(const Rect.fromLTWH(-22, -20, 44, 40), const Radius.circular(12));
+    final wheel = Paint()..color = RK.navyFixed;
     canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(-28, -12, 8, 24), const Radius.circular(3)), wheel);
     canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(20, -12, 8, 24), const Radius.circular(3)), wheel);
-    canvas.drawRRect(body, Paint()..color = RK.blue);
+    canvas.drawRRect(shell, Paint()..color = body);
     final eye = Paint()..color = Color(robot.lightColor);
     canvas.drawCircle(const Offset(-8, -8), 4, eye);
     canvas.drawCircle(const Offset(8, -8), 4, eye);
@@ -800,6 +850,22 @@ class _ArenaPainter extends CustomPainter {
           ..close(),
         Paint()..color = RK.orange);
     canvas.restore();
+
+    // הכדור שהמצלמה רואה — באותו צבע, לפני הרובוט
+    final bl = ball;
+    if (bl != null) {
+      final cx = mirrored ? 1 - bl.cx : bl.cx;
+      final lateral = (cx - 0.5) * 0.5;
+      final ahead = 0.07 + (1 - (bl.area * 5).clamp(0.0, 1.0)) * 0.25;
+      final hd = robot.heading;
+      final bx = robot.x + math.sin(hd) * ahead + math.cos(hd) * lateral;
+      final by = robot.y - math.cos(hd) * ahead + math.sin(hd) * lateral;
+      final c = Offset(bx * size.width, by * size.height);
+      final rad = 10 + (bl.area * 60).clamp(0.0, 14.0);
+      canvas.drawCircle(c + const Offset(2, 3), rad, Paint()..color = const Color(0x33000000));
+      canvas.drawCircle(c, rad, Paint()..color = Color(bl.argb));
+      canvas.drawCircle(c - Offset(rad * 0.35, rad * 0.35), rad * 0.3, Paint()..color = const Color(0x66FFFFFF));
+    }
   }
 
   @override

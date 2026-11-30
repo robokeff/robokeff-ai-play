@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:typed_data';
-import 'dart:ui' show Size;
+import 'dart:ui' show Rect, Size;
 
 import 'package:camera/camera.dart';
 import 'package:google_mlkit_barcode_scanning/google_mlkit_barcode_scanning.dart';
@@ -21,8 +21,20 @@ class VisionResult {
   final RobotCard? card; // כרטיס תוכנית שזוהה עכשיו (פעם אחת)
   final double? armL, armR; // זוויות ידיים של הילד (0 = למטה, π = למעלה)
   final double? headTilt; // הטיית ראש ברדיאנים
+  final BallInfo? ball; // כדור שזוהה (מיקום, גודל וצבע)
+  final int? shownColor; // הצבע שמראים למצלמה (ARGB) — הרובוט נצבע בו
+  final Rect? faceBox; // מסגרת הפנים (0..1, כמו שרואים על המסך)
   const VisionResult(this.gesture,
-      {this.hand, this.detail = '', this.jumped = false, this.card, this.armL, this.armR, this.headTilt});
+      {this.hand,
+      this.detail = '',
+      this.jumped = false,
+      this.card,
+      this.armL,
+      this.armR,
+      this.headTilt,
+      this.ball,
+      this.shownColor,
+      this.faceBox});
 }
 
 /// מצלמה אחת לכל המצבים. הכול על המכשיר — אין שמירה ואין שליחה של תמונות.
@@ -83,10 +95,14 @@ class VisionHub {
         case CameraMode.color:
           final (r, g, b) = centerColor(_yuv(image));
           final col = classifyColor(r, g, b);
-          _out.add(VisionResult(colorToGesture(col), detail: _colorName(col)));
+          final (_, sat, val) = rgbToHsv(r, g, b);
+          final vivid = sat > 0.35 && val > 0.2;
+          _out.add(VisionResult(colorToGesture(col),
+              detail: _colorName(col), shownColor: vivid ? (0xFF000000 | (r << 16) | (g << 8) | b) : null));
         case CameraMode.ball:
-          final ball = findBall(_yuv(image));
-          _out.add(VisionResult(ballToGesture(ball, mirrored: frontCamera), detail: ball == null ? 'לא רואים כדור' : 'כדור!'));
+          final ball = findColoredBall(_yuv(image));
+          _out.add(VisionResult(ballToGesture(ball == null ? null : (ball.cx, ball.area), mirrored: frontCamera),
+              detail: ball == null ? 'לא רואים כדור' : 'כדור!', ball: ball));
         case CameraMode.face:
         case CameraMode.expressions:
           _busy = true;
@@ -97,9 +113,12 @@ class VisionHub {
           } else {
             final f = faces.first;
             final g = mode == CameraMode.face
-                ? classifyFace(roll: f.headEulerAngleZ ?? 0, pitch: f.headEulerAngleX ?? 0, mirrored: frontCamera)
+                ? classifyFace(roll: f.headEulerAngleZ ?? 0, pitch: f.headEulerAngleX ?? 0, yaw: f.headEulerAngleY ?? 0, mirrored: frontCamera)
                 : classifyExpression(smile: f.smilingProbability, leftEye: f.leftEyeOpenProbability, rightEye: f.rightEyeOpenProbability);
-            _out.add(VisionResult(g, detail: 'רואים פנים', headTilt: headTiltFromRoll(f.headEulerAngleZ ?? 0, mirrored: frontCamera)));
+            _out.add(VisionResult(g,
+                detail: _faceDetail(g),
+                headTilt: headTiltFromRoll(f.headEulerAngleZ ?? 0, mirrored: frontCamera),
+                faceBox: _normBox(f.boundingBox, image, c)));
           }
         case CameraMode.pose:
         case CameraMode.jump:
@@ -153,6 +172,35 @@ class VisionHub {
     } finally {
       _busy = false;
     }
+  }
+
+  String _faceDetail(Gesture g) => mode == CameraMode.expressions
+      ? switch (g) {
+          Gesture.openHand => 'חיוך!',
+          Gesture.fist => 'עיניים עצומות',
+          Gesture.handLeft || Gesture.handRight => 'קריצה',
+          Gesture.none => 'רואים פנים',
+        }
+      : switch (g) {
+        Gesture.handLeft => 'הראש פונה שמאלה',
+        Gesture.handRight => 'הראש פונה ימינה',
+        Gesture.fist => 'מסתכלים למטה',
+        Gesture.openHand => mode == CameraMode.face ? 'ראש ישר' : 'חיוך!',
+        Gesture.none => 'רואים פנים',
+      };
+
+  /// מסגרת מ-ML Kit (פיקסלים בתמונה המסובבת) → 0..1 כמו שרואים בתצוגה (משוקפת במצלמה קדמית).
+  Rect _normBox(Rect r, CameraImage i, CameraController c) {
+    final rot = c.description.sensorOrientation;
+    final w = (rot == 90 || rot == 270) ? i.height.toDouble() : i.width.toDouble();
+    final h = (rot == 90 || rot == 270) ? i.width.toDouble() : i.height.toDouble();
+    var l = r.left / w, rr = r.right / w;
+    if (frontCamera) {
+      final t = l;
+      l = 1 - rr;
+      rr = 1 - t;
+    }
+    return Rect.fromLTRB(l.clamp(0, 1), (r.top / h).clamp(0, 1), rr.clamp(0, 1), (r.bottom / h).clamp(0, 1));
   }
 
   static String _colorName(CardColor c) => switch (c) {
