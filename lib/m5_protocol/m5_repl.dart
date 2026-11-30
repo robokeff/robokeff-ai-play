@@ -468,3 +468,45 @@ class M5Motion {
   /// תוכנית שלמה לבקר עם פקודה אחת.
   static String program(String call) => 'import rcu\nimport motor\n${helpersFor(call)}$call\n';
 }
+
+/// "שלט מהיר": תוכנית קטנה שנשארת לרוץ בבקר ומקבלת שורות קצרות ("D,m1,m2") —
+/// בלי להעלות תוכנית חדשה לכל תנועה. אם לא מגיעה פקודה 1.5 שניות — המנועים נעצרים.
+class M5Driver {
+  static String program(int ledPort) => '''import rcu,motor,sys
+try:
+ import sensor
+except ImportError:
+ sensor=None
+try:
+ import uselect as select
+except ImportError:
+ import select
+p=select.poll();p.register(sys.stdin,select.POLLIN)
+b='';w=0
+print('RKDRV_READY')
+try:
+ while 1:
+  if p.poll(20):
+   ch=sys.stdin.read(1)
+   if ch=='\\n':
+    a=b.split(',');b=''
+    if a[0]=='D':
+     motor.SetMotor(1,int(a[1]));motor.SetMotor(2,int(a[2]))
+    elif a[0]=='S':
+     motor.SetMotorStop(1);motor.SetMotorStop(2)
+    elif a[0]=='B':
+     rcu.SetInSound(1047,150)
+    elif a[0]=='L' and sensor:
+     sensor.SetFullColorLed($ledPort,int(a[1]))
+    w=0
+    print('K')
+   elif ch!='\\r':
+    b+=ch
+  else:
+   w+=1
+   if w==75:
+    motor.SetMotorStop(1);motor.SetMotorStop(2)
+finally:
+ motor.SetMotorStop(1);motor.SetMotorStop(2)
+''';
+}

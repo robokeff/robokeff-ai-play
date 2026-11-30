@@ -274,6 +274,11 @@ class M5BleController extends RobotController {
   }
 
   void _onBytes(List<int> bytes) {
+    if (_driverActive) {
+      final s = String.fromCharCodes(bytes);
+      _driverAcks += 'K\n'.allMatches(s).length + 'K\r'.allMatches(s).length;
+      if (s.contains('RKDRV_READY')) _driverReady = true;
+    }
     _raw.addAll(bytes);
     if (_raw.length > 8192) _raw.removeRange(0, _raw.length - 8192);
     _parser.push(bytes);
@@ -359,6 +364,7 @@ class M5BleController extends RobotController {
   /// מריץ תוכנית. אם משהו רץ — קוטעים אותו קודם (Ctrl-C), ה-finally בבקר עוצר את המנועים.
   /// [waitForResult]: לחכות לסיום (לחיישנים); אחרת מספיק "OK".
   Future<ReplResult?> _exec(String code, {bool waitForResult = false, Duration timeout = const Duration(seconds: 6), int? gen}) {
+    if (!identical(code, _driverCode)) _driverActive = false; // תוכנית אחרת מחליפה את השלט המהיר
     final job = _lock.then((_) async {
       if (_char == null) throw Exception('אין חיבור');
       // פקודת תנועה שחיכתה בתור ובינתיים נשלחה עצירה — לא שולחים אותה (הרובוט לא יזוז לבד)
@@ -498,6 +504,83 @@ class M5BleController extends RobotController {
     await _motion(m1, m2, _bounded(maxDuration).inMilliseconds / 1000);
   }
 
+  // ================= שלט מהיר (תוכנית נהיגה שרצה בבקר) =================
+  bool _driverActive = false, _driverReady = false, driverUnsupported = false;
+  int _driverAcks = 0, _driverMisses = 0;
+  String? _driverCode;
+  bool get fastMode => _driverActive && _driverReady;
+
+  /// מפעיל את תוכנית הנהיגה (פעם אחת). מחזיר true אם השלט המהיר פעיל.
+  Future<bool> ensureDriver() async {
+    if (fastMode) return true;
+    if (driverUnsupported || _char == null) return false;
+    _requireMotion();
+    _driverReady = false;
+    _driverCode = M5Driver.program(M5Ports.led);
+    _driverActive = true;
+    try {
+      await _exec(_driverCode!, timeout: const Duration(seconds: 6));
+      final until = DateTime.now().add(const Duration(seconds: 2));
+      while (!_driverReady && DateTime.now().isBefore(until)) {
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+      }
+    } catch (e) {
+      _log('driver start failed: $e');
+    }
+    if (!_driverReady) {
+      _driverActive = false;
+      driverUnsupported = true;
+      _log('שלט מהיר לא נתמך בבקר — חוזרים לשיטה הרגילה');
+      return false;
+    }
+    _driverMisses = 0;
+    _log('שלט מהיר פעיל');
+    return true;
+  }
+
+  /// שולח שורה לתוכנית הנהיגה. בודק שהבקר עונה ("K"); אם לא — חוזרים לשיטה הרגילה.
+  Future<void> _drv(String line) async {
+    final before = _driverAcks;
+    lastMotion = DateTime.now();
+    await _send('$line\n'.codeUnits);
+    Future.delayed(const Duration(milliseconds: 800), () {
+      if (!_driverActive) return;
+      if (_driverAcks == before) {
+        if (++_driverMisses >= 2) {
+          _driverActive = false;
+          _log('השלט המהיר לא עונה — חוזרים לשיטה הרגילה');
+        }
+      } else {
+        _driverMisses = 0;
+      }
+    });
+  }
+
+  /// שלט: גלגלים (-1..1). מהיר אם אפשר, אחרת התוכנית הרגילה.
+  Future<void> fastTank(double left, double right) async {
+    _requireMotion();
+    if (await ensureDriver()) {
+      final (m1, m2) = config.toPortsRaw(left, right);
+      return _drv('D,$m1,$m2');
+    }
+    return tank(left, right, maxDuration: const Duration(milliseconds: 2000));
+  }
+
+  Future<void> fastStop() async {
+    if (fastMode) return _drv('S');
+    return stop();
+  }
+
+  Future<void> fastBeep() async {
+    if (fastMode) return _drv('B');
+    return playSound(1047);
+  }
+
+  Future<void> fastLed(int code) async {
+    if (fastMode) return _drv('L,$code');
+    return setLedCode(code);
+  }
+
   /// ג'ויסטיק: גלגל שמאל/ימין (-1..1) ביחס ישיר, מוגבל בזמן.
   Future<void> tank(double left, double right, {Duration maxDuration = const Duration(milliseconds: 1500)}) async {
     _requireMotion();
@@ -549,6 +632,7 @@ class M5BleController extends RobotController {
   @override
   Future<void> stop() async {
     _stopGeneration++;
+    _driverActive = false;
     if (_char == null) return;
     _log('STOP');
     _pendingMotion = null; // תנועה שחיכתה — מבוטלת
@@ -571,6 +655,7 @@ class M5BleController extends RobotController {
   bool _reconnecting = false;
 
   Future<void> _lost() async {
+    _driverActive = false;
     if (_opening != null || _reconnecting) return; // כבר מטפלים — לולאה אחת בלבד
     _char = null;
     _replReady = false;

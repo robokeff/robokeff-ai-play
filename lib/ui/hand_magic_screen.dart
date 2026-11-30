@@ -107,6 +107,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     engine = GestureEngine(mapping: _rules.toMapping(), onCommand: _onCommand, stableFrames: 6);
     app.m5.onLinkLost = () => engine.forceStop(DateTime.now());
     if (!widget.startJoystick) _startCamera();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _warmDriver());
     _loop = Timer.periodic(const Duration(milliseconds: 33), (_) => _tick());
   }
 
@@ -763,15 +764,18 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     final q = ((l * 10).round(), (rr * 10).round());
     final now = DateTime.now();
     if (q == (0, 0)) {
-      if (_joyLast != null && _joyLast != (0, 0)) _sendToM5(RobotCommand.stop);
+      if (_joyLast != null && _joyLast != (0, 0)) app.m5.fastStop().catchError((_) {});
       _joyLast = q;
       return;
     }
-    final changed = _joyLast == null || (q.$1 - _joyLast!.$1).abs() + (q.$2 - _joyLast!.$2).abs() >= 4;
-    if ((changed && now.difference(_joySent) > const Duration(milliseconds: 300)) || now.difference(_joySent) > const Duration(milliseconds: 1400)) {
+    // שלט מהיר: שורה קצרה לבקר — אפשר לשלוח לעיתים קרובות; אחרת (תוכנית לכל פקודה) — בזהירות
+    final fast = app.m5.fastMode;
+    final changed = _joyLast == null || (q.$1 - _joyLast!.$1).abs() + (q.$2 - _joyLast!.$2).abs() >= (fast ? 2 : 4);
+    final minGap = Duration(milliseconds: fast ? 80 : 300), keepAlive = Duration(milliseconds: fast ? 500 : 1400);
+    if ((changed && now.difference(_joySent) > minGap) || now.difference(_joySent) > keepAlive) {
       _joySent = now;
       _joyLast = q;
-      app.m5.tank(q.$1 / 10, q.$2 / 10, maxDuration: const Duration(milliseconds: 2000)).catchError((Object e) {
+      app.m5.fastTank(q.$1 / 10, q.$2 / 10).catchError((Object e) {
         if (mounted) {
           setState(() => _m5Note = e is PendingHardwareVerification
               ? 'הבקר מחובר, אבל "הרובוט האמיתי זז" כבוי. לוחצים "להפעיל רובוט" למעלה.'
@@ -787,13 +791,49 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     human.stand();
     if (_m5) {
       _joyLast = null;
-      _sendToM5(RobotCommand.stop);
+      app.m5.fastStop().catchError((_) {});
+    }
+  }
+
+  // ---- כפתורי השלט ----
+  int _ledIdx = 0;
+  static const _ledCycle = [1, 2, 3, 4, 6, 5, 7, 0];
+
+  void _press(Offset dir) {
+    _joySent = DateTime.fromMillisecondsSinceEpoch(0); // לשלוח מיד
+    _joyLast = null;
+    _joyMove(dir);
+  }
+
+  void _beep() {
+    _toast2('🔔');
+    if (_m5) app.m5.fastBeep().catchError((_) {});
+  }
+
+  void _toggleLed() {
+    final code = _ledCycle[_ledIdx++ % _ledCycle.length];
+    final c = M5Repl.ledPalette.where((x) => x.code == code).firstOrNull;
+    _setRobotColor(code == 0 ? const Color(0xFF3A3F4B) : Color(c?.argb ?? 0xFFFFFFFF));
+    _toast2('💡 ${c?.name ?? ''}');
+    if (_m5) app.m5.fastLed(code).catchError((_) {});
+  }
+
+  /// בשלט עם רובוט אמיתי: מפעילים מראש את השלט המהיר.
+  void _warmDriver() {
+    if (_joy && app.m5.isConnected && app.m5.motionEnabled) {
+      app.m5.ensureDriver().then((_) {
+        if (mounted) setState(() {});
+      }).catchError((_) {});
     }
   }
 
   /// בכל פריים: הרובוט הווירטואלי זז לפי הג'ויסטיק; ברובוט האמיתי — שומרים על תנועה כשמחזיקים.
   void _joyTick() {
     if (!_joy || _joyV == Offset.zero || _emergency) return;
+    if (app.m5.isConnected) {
+      if (_m5 && DateTime.now().difference(_joySent) > Duration(milliseconds: app.m5.fastMode ? 500 : 1400)) _joyMove(_joyV);
+      return; // בלי סימולציה כשהרובוט האמיתי מחובר
+    }
     final v = _joyV;
     const d = Duration(milliseconds: 250);
     if (_figure) {
@@ -1088,6 +1128,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
             onPressed: () {
               _joyRelease();
               setState(() => _joy = !_joy);
+              _warmDriver();
             },
             icon: Icon(_joy ? Icons.keyboard : Icons.sports_esports, color: _joy ? RK.orange : null),
           ),
@@ -1198,7 +1239,23 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
             child: _ConfidenceBar(text: _gestureText, value: engine.confidence),
           ),
-          // הזירה ממלאת את המסך; המצלמה בחלון צף שאפשר להזיז ולשנות גודל
+          // הזירה ממלאת את המסך; המצלמה בחלון צף שאפשר להזיז ולשנות גודל.
+          // בשלט עם רובוט אמיתי — בלי סימולציה (רק הרובוט האמיתי זז)
+          if (_joy && app.m5.isConnected)
+            Expanded(
+              child: Container(
+                margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+                decoration: BoxDecoration(color: RK.navy, borderRadius: BorderRadius.circular(22)),
+                alignment: Alignment.center,
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.smart_toy, size: 72, color: _robotColor),
+                  const SizedBox(height: 8),
+                  Text('שולטים ברובוט האמיתי', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: RK.text)),
+                  if (_toast != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_toast!, style: const TextStyle(fontSize: 20))),
+                ]),
+              ),
+            )
+          else
           Expanded(
             child: Container(
               margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
@@ -1231,30 +1288,38 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
                 Expanded(
                   child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: RK.red, minimumSize: const Size(0, 72)),
+                      style: FilledButton.styleFrom(backgroundColor: RK.red, minimumSize: const Size(0, 56)),
                       onPressed: _emergencyStop,
                       child: Text(_emergency ? 'שחרור' : 'עצור!', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
                     ),
                     const SizedBox(height: 8),
                     Row(children: [
-                      Expanded(
-                        child: FilledButton.tonal(
-                          style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
-                          onPressed: () => _runActions([RobotAction.beep], 'צפצוף'),
-                          child: const Text('🔔', style: TextStyle(fontSize: 22)),
-                        ),
-                      ),
+                      Expanded(child: _JoyBtn('🔔', 'צפצוף', onTap: _beep)),
                       const SizedBox(width: 6),
-                      Expanded(
-                        child: FilledButton.tonal(
-                          style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
-                          onPressed: () => _runActions([RobotAction.dance], 'ריקוד'),
-                          child: const Text('💃', style: TextStyle(fontSize: 22)),
-                        ),
-                      ),
+                      Expanded(child: _JoyBtn('💡', 'נורה', onTap: _toggleLed)),
                     ]),
                     const SizedBox(height: 6),
-                    Text('מזיזים את העיגול הכתום. עוזבים = עוצר.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: RK.muted)),
+                    // כפתורי כיוון: מחזיקים = נוסע, עוזבים = עוצר
+                    Row(children: [
+                      Expanded(child: _HoldBtn(Icons.turn_left, onDown: () => _press(const Offset(-1, 0)), onUp: _joyRelease)),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Column(children: [
+                          _HoldBtn(Icons.arrow_upward, onDown: () => _press(const Offset(0, 1)), onUp: _joyRelease),
+                          const SizedBox(height: 4),
+                          _HoldBtn(Icons.arrow_downward, onDown: () => _press(const Offset(0, -1)), onUp: _joyRelease),
+                        ]),
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(child: _HoldBtn(Icons.turn_right, onDown: () => _press(const Offset(1, 0)), onUp: _joyRelease)),
+                    ]),
+                    const SizedBox(height: 4),
+                    Text(
+                        app.m5.isConnected
+                            ? (app.m5.fastMode ? '⚡ שלט מהיר פעיל' : (app.m5.driverUnsupported ? 'שלט רגיל (הבקר לא תומך בשלט המהיר)' : 'מכינים שלט מהיר…'))
+                            : 'מזיזים את העיגול או מחזיקים חץ. עוזבים = עוצר.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 12, color: RK.muted)),
                   ]),
                 ),
               ]),
@@ -1684,6 +1749,37 @@ class _MiniMatrix extends StatelessWidget {
                   ),
               ]),
           ]),
+        ),
+      );
+}
+
+
+class _JoyBtn extends StatelessWidget {
+  final String emoji, label;
+  final VoidCallback onTap;
+  const _JoyBtn(this.emoji, this.label, {required this.onTap});
+  @override
+  Widget build(BuildContext context) => FilledButton.tonal(
+        style: FilledButton.styleFrom(minimumSize: const Size(0, 46), padding: EdgeInsets.zero),
+        onPressed: onTap,
+        child: Text('$emoji $label', style: const TextStyle(fontSize: 15)),
+      );
+}
+
+/// כפתור "מחזיקים = נוסע, עוזבים = עוצר".
+class _HoldBtn extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback onDown, onUp;
+  const _HoldBtn(this.icon, {required this.onDown, required this.onUp});
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        onTapDown: (_) => onDown(),
+        onTapUp: (_) => onUp(),
+        onTapCancel: onUp,
+        child: Container(
+          height: 40,
+          decoration: BoxDecoration(color: RK.blue, borderRadius: BorderRadius.circular(12)),
+          child: Icon(icon, color: Colors.white, size: 26),
         ),
       );
 }
