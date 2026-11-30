@@ -412,6 +412,15 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     Future.delayed(const Duration(milliseconds: 1600), () {
       if (mounted) setState(() => _toast = null);
     });
+    // ברובוט האמיתי: כל הרצף נשלח כתוכנית אחת שרצה בבקר בתזמון מדויק (שליחה צעד-צעד מאחרת
+    // ומקבלת "עצור" לפני שהצעד מספיק לקרות). במסך — אנימציה במקביל.
+    final robotActs = acts.takeWhile((a) => !nonStopActions.containsKey(a)).toList();
+    Future<void>? robotJob;
+    if (_m5 && app.m5.isConnected && robotActs.isNotEmpty) {
+      final code = BlockPython(app.m5.config).compile([for (final a in robotActs) Block(BlockType.action, action: a)]);
+      robotJob = app.m5.runAndWait(code);
+    }
+    final perStep = _m5 && robotJob == null; // רק אם אין חיבור לתוכנית שלמה
     RobotCommand? thenNonStop;
     for (final a in acts) {
       if (token != _programToken || !mounted) break;
@@ -420,9 +429,9 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
         break;
       }
       final info = actionInfo[a]!;
-      if (a == RobotAction.beep && _m5) app.m5.playSound(1047).catchError((_) {});
+      if (a == RobotAction.beep && perStep) app.m5.playSound(1047).catchError((_) {});
       // פנייה במעלות / נסיעה ישרה מסונכרנת: ברובוט — תוכנית מדויקת (מקודדים); במסך — אנימציה
-      final precise = _m5 && (preciseTurns.containsKey(a) || a == RobotAction.straightSync);
+      final precise = perStep && (preciseTurns.containsKey(a) || a == RobotAction.straightSync);
       if (precise) {
         final job = preciseTurns.containsKey(a) ? app.m5.turnDegrees(preciseTurns[a]!) : app.m5.driveSeconds(2);
         if (_figure) {
@@ -446,7 +455,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
       }
       if (_figure) {
         human.play(a);
-        if (_m5) _sendStepsInOrder(info.carSteps, token); // לפי הסדר, לא בבת אחת
+        if (perStep) _sendStepsInOrder(info.carSteps, token); // לפי הסדר, לא בבת אחת
         await Future<void>.delayed(Duration(milliseconds: info.ms));
       } else {
         for (final st in info.carSteps) {
@@ -464,9 +473,19 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
             case RobotCommand.stop:
               robot.stop();
           }
-          if (_m5) _sendStep(st, d);
+          if (perStep) _sendStep(st, d);
           await Future<void>.delayed(d);
         }
+      }
+    }
+    // מחכים שהרובוט האמיתי יסיים את התוכנית (היא נעצרת לבד בסוף)
+    if (robotJob != null) {
+      try {
+        await robotJob.timeout(const Duration(seconds: 45));
+      } on PendingHardwareVerification {
+        _m5Note ??= 'הבקר מחובר, אבל "הרובוט האמיתי זז" כבוי. לוחצים "להפעיל רובוט" למעלה.';
+      } catch (e) {
+        if (mounted && token == _programToken) setState(() => _m5Note = 'הרובוט לא ביצע: $e');
       }
     }
     if (thenNonStop != null && token == _programToken) {
@@ -476,7 +495,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     }
     robot.stop();
     human.stand();
-    if (_m5 && token == _programToken) _sendToM5(RobotCommand.stop);
+    if (perStep && token == _programToken) _sendToM5(RobotCommand.stop);
     if (mounted) setState(() => _programRunning = false);
   }
 

@@ -58,4 +58,17 @@ void main() {
     expect((b.times, b.value), (2, -90.0));
     expect(BlockPython(c).compile([b]), contains('_rk_mdeg(2, -40, 90.0)'));
   });
+
+  test('רצף פעולות (קול/כללים) נשלח לבקר כתוכנית אחת עם המתנות', () {
+    final code = BlockPython(M5MotorConfig(speed: 50)).compile([
+      Block(BlockType.action, action: RobotAction.forward),
+      Block(BlockType.action, action: RobotAction.right90),
+      Block(BlockType.action, action: RobotAction.beep),
+    ]);
+    expect(code, contains('_rk_motors(50, -50)'));
+    expect(code, contains('_rk_wait(0.90)'));
+    expect(code, contains('_rk_turn('));
+    expect(code, contains('rcu.SetInSound(1047, 200)'));
+    expect(code.trim().endsWith('_rk_stop()'), isTrue);
+  });
 }

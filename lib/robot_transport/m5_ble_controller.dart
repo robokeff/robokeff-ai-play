@@ -631,6 +631,18 @@ class M5BleController extends RobotController {
     if (err.trim().isNotEmpty) throw Exception('שגיאה בבקר: ${err.trim().split('\n').last}');
   }
 
+  /// מריץ תוכנית שלמה בבקר ומחכה שתסתיים (רצף פעולות בתזמון מדויק — בלי השהיות בין צעדים).
+  Future<void> runAndWait(String code, {Duration timeout = const Duration(seconds: 40)}) async {
+    _requireMotion();
+    lastMotion = DateTime.now();
+    _pendingMotion = null;
+    _log('run program (${code.length} bytes)');
+    final r = await _exec(code, waitForResult: true, timeout: timeout, gen: _stopGeneration);
+    final err = r?.stderr ?? '';
+    if (err.contains('NO_ENCODER')) throw Exception('למנוע אין מקודד — סיבוב לפי מעלות עובד רק עם מנוע BE-3581');
+    if (err.trim().isNotEmpty && !err.contains('KeyboardInterrupt')) throw Exception('שגיאה בבקר: ${err.trim().split('\n').last}');
+  }
+
   /// פנייה במקום במעלות (חיובי = ימינה). מחכה עד שהרובוט סיים.
   Future<void> turnDegrees(double deg) => _precise(M5Motion.turnCall(config, deg), const Duration(seconds: 12));
 
