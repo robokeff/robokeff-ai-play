@@ -228,6 +228,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     engine.tick(now);
     _joyTick();
     _nonStopTick();
+    _exprTick();
     if (_figure) {
       final e = human.step(dt);
       if (e == 'edge') _toast2('הסתובבתי!');
@@ -532,6 +533,62 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
   }
 
   void _setRobotColor(Color c) => setState(() => _robotColor = c);
+
+  // ================= הבעות פנים: תמונה במסך + ציור על הבקר =================
+  static final _exprPics = <Gesture, (String, String, LedDrawing)>{
+    Gesture.none: ('😐', 'פנים רגילות', LedDrawing.fromRows('רגיל', '0000000/0100010/0000000/0111110/0000000')),
+    Gesture.openHand: ('😄', 'חיוך!', LedDrawing.fromRows('חיוך', '0000000/0100010/0000000/1000001/0111110')),
+    Gesture.fist: ('😴', 'עיניים עצומות', LedDrawing.fromRows('ישן', '0000000/1110111/0000000/0011100/0000000')),
+    Gesture.handLeft: ('😉', 'קריצה', LedDrawing.fromRows('קריצה', '0000000/1110010/0000000/1000001/0111110')),
+    Gesture.handRight: ('😉', 'קריצה', LedDrawing.fromRows('קריצה', '0000000/0100111/0000000/1000001/0111110')),
+  };
+  Gesture? _exprShown;
+  Gesture? _exprCand;
+  int _exprCount = 0;
+
+  bool get _faceSeen => _mode == CameraMode.expressions && _cameraError == null && !_detail.contains('לא רואים');
+
+  /// ההבעה שמוצגת מתחלפת רק אחרי כמה פריימים יציבים, ואז גם נשלחת לבקר.
+  void _exprTick() {
+    if (_mode != CameraMode.expressions || !_faceSeen) return;
+    final g = _gesture;
+    if (g != _exprCand) {
+      _exprCand = g;
+      _exprCount = 0;
+    }
+    if (++_exprCount < 4 || g == _exprShown) return;
+    _exprShown = g;
+    if (widget.useM5 && app.m5.isConnected) {
+      app.m5.runProgram('import rcu\n${_exprPics[g]!.$3.python(3)}\n').catchError((_) {});
+    }
+  }
+
+  Widget _exprCard() {
+    final pic = _exprPics[_exprShown ?? Gesture.none]!;
+    return Positioned(
+      top: 10,
+      left: 10,
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 250),
+        transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
+        child: Container(
+          key: ValueKey(pic.$2 + (_exprShown?.name ?? '')),
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(22),
+            boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 10)],
+          ),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(pic.$1, style: const TextStyle(fontSize: 64)),
+            Text(pic.$2, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Color(0xFF14213D))),
+            const SizedBox(height: 6),
+            _MiniMatrix(pic.$3),
+          ]),
+        ),
+      ),
+    );
+  }
 
   // ================= נסיעה בלי הגבלה =================
   RobotCommand? _nonStop; // קדימה/אחורה עד שמגיעה עצירה
@@ -1072,6 +1129,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
                         painter: _figure
                             ? HumanoidPainter(human, _figStarX, body: _robotColor, ball: _ball, mirrored: tracker.frontCamera)
                             : _ArenaPainter(robot, game, body: _robotColor, ball: _ball, mirrored: tracker.frontCamera))),
+                if (_faceSeen) _exprCard(),
                 if (_toast != null)
                   Center(
                     child: Container(
@@ -1447,4 +1505,31 @@ class _GameHost extends BlockHost {
     }
     await delay(Duration(milliseconds: (m.totalSeconds * 1000).round()));
   }
+}
+
+
+/// מסך הלד הקטן של הבקר (7×5) — מציג את הציור של ההבעה.
+class _MiniMatrix extends StatelessWidget {
+  final LedDrawing d;
+  const _MiniMatrix(this.d);
+  @override
+  Widget build(BuildContext context) => Directionality(
+        textDirection: TextDirection.ltr,
+        child: Container(
+          padding: const EdgeInsets.all(5),
+          decoration: BoxDecoration(color: const Color(0xFF0B1530), borderRadius: BorderRadius.circular(8)),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (var y = 0; y < LedDrawing.height; y++)
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                for (var x = 0; x < LedDrawing.width; x++)
+                  Container(
+                    margin: const EdgeInsets.all(1.5),
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: d.at(x, y) ? const Color(0xFFFF5A6E) : const Color(0xFF26355E)),
+                  ),
+              ]),
+          ]),
+        ),
+      );
 }
