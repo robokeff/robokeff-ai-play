@@ -53,7 +53,7 @@ void main() {
       expect(h.jumpY, greaterThan(0.5));
       h.step(const Duration(milliseconds: 600));
       expect(h.busy, isFalse);
-      expect(h.jumpY, 0);
+      expect(h.jumpY, closeTo(0, 1e-9));
     });
 
     test('מחקה את הידיים של הילד', () {
