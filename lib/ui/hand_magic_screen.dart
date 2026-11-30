@@ -45,6 +45,11 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
   Gesture _ruleCandidate = Gesture.none;
   int _ruleCount = 0;
   Gesture _fired = Gesture.none;
+  // חלון המצלמה הצף
+  Offset? _camPos;
+  double _camScale = 0.45; // חלק מרוחב הזירה
+  bool _camOpen = true;
+  Offset _camShown = Offset.zero; // המיקום שמוצג בפועל (אחרי הגבלה לזירה)
   String _detail = '';
   StreamSubscription<VisionResult>? _handSub;
   Timer? _loop;
@@ -412,6 +417,100 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     return '${_detail.isEmpty ? cameraModes[_mode]!.name : _detail} ← $action';
   }
 
+  void _dragCam(DragUpdateDetails d, double side) {
+    setState(() => _camPos = _camShown + d.delta);
+  }
+
+  Widget _camButton(IconData icon, String tip, VoidCallback onTap) => Tooltip(
+        message: tip,
+        child: InkResponse(
+          onTap: onTap,
+          radius: 22,
+          child: Padding(padding: const EdgeInsets.all(6), child: Icon(icon, size: 22, color: Colors.white, semanticLabel: tip)),
+        ),
+      );
+
+  /// חלון מצלמה ריבועי: גוררים מהפס העליון, מגדילים/מקטינים, ממזערים.
+  Widget _cameraWindow(CameraController? cam, double side) {
+    return Material(
+      elevation: 8,
+      color: RK.nightFixed,
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        width: side,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          GestureDetector(
+            onPanUpdate: (d) => _dragCam(d, side),
+            child: Container(
+              height: 40,
+              color: RK.navyFixed,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Row(children: [
+                const Icon(Icons.drag_indicator, color: Colors.white54, size: 20),
+                const Expanded(child: Text('מצלמה', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600))),
+                _camButton(Icons.remove, 'להקטין', () => setState(() => _camScale = (_camScale - 0.15).clamp(0.3, 1.0))),
+                _camButton(Icons.add, 'להגדיל', () => setState(() => _camScale = (_camScale + 0.15).clamp(0.3, 1.0))),
+                _camButton(Icons.close_fullscreen, 'למזער', () => setState(() => _camOpen = false)),
+              ]),
+            ),
+          ),
+          SizedBox(
+            width: side,
+            height: side,
+            child: GestureDetector(
+              onDoubleTap: () => setState(() => _camScale = _camScale < 0.7 ? 1.0 : 0.45),
+              child: Stack(fit: StackFit.expand, children: [
+                if (cam != null && cam.value.isInitialized)
+                  ClipRect(
+                    child: FittedBox(
+                      fit: BoxFit.cover,
+                      child: SizedBox(
+                        width: cam.value.previewSize?.height ?? 480,
+                        height: cam.value.previewSize?.width ?? 640,
+                        child: CameraPreview(cam),
+                      ),
+                    ),
+                  )
+                else
+                  Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(_cameraError ?? 'פותחים מצלמה…',
+                          textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: Colors.white)),
+                    ),
+                  ),
+                CustomPaint(painter: _HandPainter(_hand, mirrored: tracker.frontCamera)),
+              ]),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  /// מצלמה ממוזערת: כפתור קטן שאפשר לגרור ולפתוח שוב.
+  Widget _cameraPill() => GestureDetector(
+        onPanUpdate: (d) => setState(() => _camPos = _camShown + d.delta),
+        child: Material(
+          elevation: 6,
+          color: RK.nightFixed,
+          borderRadius: BorderRadius.circular(22),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(22),
+            onTap: () => setState(() => _camOpen = true),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.videocam, color: Colors.white, size: 20),
+                SizedBox(width: 6),
+                Text('מצלמה', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+              ]),
+            ),
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final cam = tracker.controller;
@@ -477,56 +576,43 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
             ]),
           ),
           if (_m5Note != null) _Banner(_m5Note!),
+          // סטטוס: מה המצלמה רואה
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: _ConfidenceBar(text: _gestureText, value: engine.confidence),
+          ),
+          // הזירה ממלאת את המסך; המצלמה בחלון צף שאפשר להזיז ולשנות גודל
           Expanded(
-            flex: 5,
             child: Container(
               margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
               clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(color: RK.navy2, borderRadius: BorderRadius.circular(22)),
-              child: Stack(fit: StackFit.expand, children: [
-                if (cam != null && cam.value.isInitialized)
-                  FittedBox(
-                    fit: BoxFit.cover,
-                    child: SizedBox(
-                      width: cam.value.previewSize?.height ?? 480,
-                      height: cam.value.previewSize?.width ?? 640,
-                      child: CameraPreview(cam),
-                    ),
-                  )
-                else
-                  Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Text(_cameraError ?? 'פותחים מצלמה…', textAlign: TextAlign.center, style: const TextStyle(fontSize: 16)),
-                    ),
-                  ),
-                CustomPaint(painter: _HandPainter(_hand, mirrored: tracker.frontCamera)),
-                Positioned(
-                  right: 12,
-                  left: 12,
-                  bottom: 12,
-                  child: _ConfidenceBar(text: _gestureText, value: engine.confidence),
-                ),
-              ]),
-            ),
-          ),
-          Expanded(
-            flex: 5,
-            child: Container(
-              margin: const EdgeInsets.fromLTRB(12, 6, 12, 6),
               decoration: BoxDecoration(color: RK.cream, borderRadius: BorderRadius.circular(22)),
-              child: Stack(children: [
-                Positioned.fill(
-                    child: CustomPaint(painter: _figure ? HumanoidPainter(human, _figStarX) : _ArenaPainter(robot, game))),
-                if (_toast != null)
-                  Center(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-                      decoration: BoxDecoration(color: RK.night, borderRadius: BorderRadius.circular(16)),
-                      child: Text(_toast!, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+              child: LayoutBuilder(builder: (context, box) {
+                final side = (box.maxWidth * _camScale).clamp(110.0, math.min(box.maxWidth, box.maxHeight) - 8);
+                final pos = _camPos ?? Offset(box.maxWidth - side - 10, 10);
+                final clamped = Offset(
+                  pos.dx.clamp(0.0, math.max(0.0, box.maxWidth - (_camOpen ? side : 120))),
+                  pos.dy.clamp(0.0, math.max(0.0, box.maxHeight - (_camOpen ? side + 40 : 44))),
+                );
+                _camShown = clamped;
+                return Stack(children: [
+                  Positioned.fill(
+                      child: CustomPaint(painter: _figure ? HumanoidPainter(human, _figStarX) : _ArenaPainter(robot, game))),
+                  if (_toast != null)
+                    Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                        decoration: BoxDecoration(color: RK.nightFixed, borderRadius: BorderRadius.circular(16)),
+                        child: Text(_toast!, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white)),
+                      ),
                     ),
+                  Positioned(
+                    left: clamped.dx,
+                    top: clamped.dy,
+                    child: _camOpen ? _cameraWindow(cam, side) : _cameraPill(),
                   ),
-              ]),
+                ]);
+              }),
             ),
           ),
           Padding(
