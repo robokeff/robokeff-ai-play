@@ -62,3 +62,47 @@ class HandClassifier {
     return Gesture.openHand;
   }
 }
+
+
+/// נקודות היד מגיעות בכיוון החיישן של המצלמה. מסובבים אותן לכיוון שרואים על המסך (זקוף).
+/// [rot] = sensorOrientation (0/90/180/270), עם כיוון השעון.
+List<Pt> uprightLandmarks(List<Pt> lm, int rot) => switch (rot % 360) {
+      90 => [for (final p in lm) Pt(1 - p.y, p.x)],
+      180 => [for (final p in lm) Pt(1 - p.x, 1 - p.y)],
+      270 => [for (final p in lm) Pt(p.y, 1 - p.x)],
+      _ => lm,
+    };
+
+/// שליטה באצבעות: אצבע אחת או כמה אצבעות מורמות.
+enum FingerSign { thumb, index, pinky, two, three }
+
+const fingerNames = {
+  FingerSign.thumb: 'אגודל למעלה',
+  FingerSign.index: 'אצבע מורה',
+  FingerSign.pinky: 'זרת',
+  FingerSign.two: 'שתי אצבעות (✌)',
+  FingerSign.three: 'שלוש אצבעות',
+};
+const fingerEmoji = {FingerSign.thumb: '👍', FingerSign.index: '☝', FingerSign.pinky: '🤙', FingerSign.two: '✌', FingerSign.three: '🤟'};
+
+/// אילו אצבעות פרושות: [אגודל, מורה, אמה, קמיצה, זרת]. לא תלוי בסיבוב היד.
+List<bool> fingersUp(List<Pt> lm) {
+  final wrist = lm[0];
+  const tips = [8, 12, 16, 20], pips = [6, 10, 14, 18];
+  final fingers = [for (var i = 0; i < 4; i++) lm[tips[i]].dist(wrist) > lm[pips[i]].dist(wrist) * 1.15];
+  final palm = lm[9];
+  final thumb = lm[4].dist(palm) > lm[2].dist(palm) * 1.1 && lm[4].dist(lm[5]) > lm[3].dist(lm[5]);
+  return [thumb, ...fingers];
+}
+
+FingerSign? classifyFingers(List<Pt>? lm) {
+  if (lm == null || lm.length < 21) return null;
+  final u = fingersUp(lm);
+  final (t, i, m, r, p) = (u[0], u[1], u[2], u[3], u[4]);
+  if (t && !i && !m && !r && !p) return FingerSign.thumb;
+  if (i && !m && !r && !p) return FingerSign.index;
+  if (p && !i && !m && !r) return FingerSign.pinky;
+  if (i && m && !r && !p) return FingerSign.two;
+  if (i && m && r && !p) return FingerSign.three;
+  return null;
+}

@@ -27,6 +27,7 @@ class VisionResult {
   final Map<String, Pt>? pose; // נקודות הגוף (0..1, כמו שרואים על המסך)
   final PoseMove? poseMove; // ידיים פתוחות / שלובות / הרמת רגל
   final ExtraColor? extraColor; // כתום, סגול, ורוד, תכלת, לבן, שחור
+  final FingerSign? finger; // אגודל / מורה / זרת / ✌ / שלוש
   const VisionResult(this.gesture,
       {this.hand,
       this.detail = '',
@@ -40,7 +41,8 @@ class VisionResult {
       this.faceBox,
       this.pose,
       this.poseMove,
-      this.extraColor});
+      this.extraColor,
+      this.finger});
 }
 
 /// מצלמה אחת לכל המצבים. הכול על המכשיר — אין שמירה ואין שליחה של תמונות.
@@ -68,16 +70,24 @@ class VisionHub {
     if (cams.isEmpty) throw Exception('לא נמצאה מצלמה');
     final cam = cams.firstWhere((c) => c.lensDirection == CameraLensDirection.front, orElse: () => cams.first);
     frontCamera = cam.lensDirection == CameraLensDirection.front;
-    final c = CameraController(cam, ResolutionPreset.medium, enableAudio: false, imageFormatGroup: ImageFormatGroup.yuv420);
+    final c = CameraController(cam, ResolutionPreset.high, enableAudio: false, imageFormatGroup: ImageFormatGroup.yuv420);
     await c.initialize();
+    // פוקוס וחשיפה אוטומטיים — תמונה חדה לברקודים ולפנים
+    try {
+      await c.setFocusMode(FocusMode.auto);
+      await c.setExposureMode(ExposureMode.auto);
+    } catch (_) {}
     controller = c;
 
     _hand = HandLandmarkerPlugin.create(numHands: 1, minHandDetectionConfidence: 0.6, delegate: HandLandmarkerDelegate.cpu);
     _handSub = _hand!.landmarkStream.listen((list) {
       if (mode != CameraMode.hand) return;
-      final lm = list.isEmpty ? null : list.first.landmarks.map((l) => Pt(l.x, l.y)).toList();
-      final g = HandClassifier(mirrored: frontCamera).classify(lm);
-      _out.add(VisionResult(g, hand: lm, detail: lm == null ? 'לא רואים יד' : ''));
+      final raw = list.isEmpty ? null : list.first.landmarks.map((l) => Pt(l.x, l.y)).toList();
+      // מסובבים לכיוון המסך — אחרת הציור (וימינה/שמאלה) מסובבים ב-90°
+      final lm = raw == null ? null : uprightLandmarks(raw, c.description.sensorOrientation);
+      final finger = classifyFingers(lm);
+      final g = finger != null ? Gesture.none : HandClassifier(mirrored: frontCamera).classify(lm);
+      _out.add(VisionResult(g, hand: lm, finger: finger, detail: lm == null ? 'לא רואים יד' : (finger != null ? '${fingerEmoji[finger]} ${fingerNames[finger]}' : '')));
     });
 
     await c.startImageStream(_onFrame);

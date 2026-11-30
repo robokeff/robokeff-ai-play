@@ -210,6 +210,24 @@ class _RulesScreenState extends State<RulesScreen> {
                 ]),
               ),
             ),
+          if (mode == CameraMode.hand) ...[
+            const SizedBox(height: 18),
+            const Text('שליטה באצבעות', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            Text('מרימים אצבע אחת או כמה — וכל אחת עושה משהו אחר. לוחצים כדי לקבוע.', style: TextStyle(color: RK.muted)),
+            const SizedBox(height: 6),
+            for (final f in FingerSign.values)
+              Card(
+                child: ListTile(
+                  leading: Text(fingerEmoji[f]!, style: const TextStyle(fontSize: 28)),
+                  title: Text(fingerNames[f]!, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: Text(app.fingerActions(f).isEmpty
+                      ? 'לא עושה כלום'
+                      : app.fingerActions(f).map((a) => '${actionInfo[a]!.emoji} ${actionInfo[a]!.name}').join(' ← ')),
+                  trailing: const Icon(Icons.edit),
+                  onTap: () => _editSeq('${fingerEmoji[f]} ${fingerNames[f]}', app.fingerActions(f), (l) => app.setFingerActions(f, l)),
+                ),
+              ),
+          ],
           if (mode == CameraMode.color) ...[
             const SizedBox(height: 18),
             const Text('צבעים נוספים', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),

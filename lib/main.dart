@@ -168,6 +168,38 @@ class AppState extends ChangeNotifier {
     return pins.prefs.setString('extra_colors_v1', jsonEncode(j));
   }
 
+  /// מה עושות האצבעות (במצב יד).
+  static const fingerDefaults = {
+    FingerSign.thumb: [RobotAction.dance],
+    FingerSign.index: [RobotAction.forward],
+    FingerSign.pinky: [RobotAction.beep],
+    FingerSign.two: [RobotAction.spin],
+    FingerSign.three: [RobotAction.wave],
+  };
+  List<RobotAction> fingerActions(FingerSign f) {
+    try {
+      final j = jsonDecode(pins.prefs.getString('fingers_v1') ?? '{}') as Map<String, dynamic>;
+      final l = j[f.name] as List?;
+      if (l != null) return l.map((n) => RobotAction.values.where((a) => a.name == n).firstOrNull).whereType<RobotAction>().toList();
+    } catch (_) {}
+    return fingerDefaults[f]!;
+  }
+
+  Future<void> setFingerActions(FingerSign f, List<RobotAction>? acts) {
+    Map<String, dynamic> j;
+    try {
+      j = jsonDecode(pins.prefs.getString('fingers_v1') ?? '{}') as Map<String, dynamic>;
+    } catch (_) {
+      j = {};
+    }
+    if (acts == null) {
+      j.remove(f.name);
+    } else {
+      j[f.name] = acts.take(6).map((a) => a.name).toList();
+    }
+    return pins.prefs.setString('fingers_v1', jsonEncode(j));
+  }
+
   /// איפה מתנגנים צלילים ומנגינות של כללים וכרטיסים: 0 = טלפון ורובוט, 1 = רק טלפון, 2 = רק רובוט.
   int get soundTarget => pins.prefs.getInt('sound_target_v1') ?? 0;
   Future<void> setSoundTarget(int v) => pins.prefs.setInt('sound_target_v1', v);

@@ -40,7 +40,6 @@ ThemeData buildTheme() {
       labelStyle: TextStyle(fontSize: 13, color: RK.text),
       padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 0),
       labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-      visualDensity: VisualDensity.compact,
     ),
     textTheme: base.textTheme.apply(bodyColor: RK.text, displayColor: RK.text),
     filledButtonTheme: FilledButtonThemeData(

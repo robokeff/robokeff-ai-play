@@ -124,6 +124,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
         _detail = r.detail;
         _pose = (_mode == CameraMode.pose || _mode == CameraMode.jump) ? r.pose : null; // שלד — גם בקפיצה
         if (_mode == CameraMode.pose) _onPoseMove(r.poseMove);
+        if (_mode == CameraMode.hand) _onFinger(r.finger);
         if (_mode == CameraMode.color) _onExtraColor(r.extraColor);
         if (_mode == CameraMode.jump) {
           // קפיצה = דהירה קצרה, ישירות (אירוע חד־פעמי ולא מחווה מתמשכת)
@@ -661,6 +662,31 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     human.stand();
     if (_m5) _sendToM5(RobotCommand.stop);
     if (msg != null) _toast2(msg);
+  }
+
+  // ================= אצבעות =================
+  FingerSign? _fCand, _fFired;
+  int _fCount = 0;
+
+  void _onFinger(FingerSign? f) {
+    if (f != _fCand) {
+      _fCand = f;
+      _fCount = 0;
+    }
+    if (f == null) {
+      _fFired = null;
+      return;
+    }
+    if (++_fCount >= 5 && f != _fFired) {
+      _fFired = f;
+      final acts = app.fingerActions(f);
+      if (acts.isEmpty) return;
+      if (acts.length == 1 && acts.first == RobotAction.stop) {
+        _stopAll('${fingerEmoji[f]} עצור');
+      } else {
+        _runActions(acts, '${fingerEmoji[f]} ${fingerNames[f]}');
+      }
+    }
   }
 
   // ================= תנועות גוף נוספות =================
