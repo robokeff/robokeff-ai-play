@@ -14,6 +14,7 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  String _q = '';
   void _openPin(Player? p) {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => PinScreen(player: p))).then((_) {
       if (mounted) setState(() {});
@@ -30,10 +31,11 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final players = app.pins.players;
+    final all = app.pins.players;
+    final players = _q.isEmpty ? all : all.where((p) => p.name.contains(_q)).toList();
     final wide = MediaQuery.sizeOf(context).width > 600;
     return Scaffold(
-      appBar: AppBar(),
+      appBar: AppBar(title: const Text('כניסת תלמידים')),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
@@ -41,8 +43,22 @@ class _LoginScreenState extends State<LoginScreen> {
             const RobotAvatar(color: RK.blue, size: 64),
             const SizedBox(height: 10),
             const FittedBox(child: Text('מי משחק היום?', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800))),
-            Text(players.isEmpty ? 'הירשמו, והמנהל יאשר אתכם' : 'בחרו את הרובוט שלכם', style: TextStyle(fontSize: 16, color: RK.muted)),
-            const SizedBox(height: 16),
+            Text(all.isEmpty ? 'עוד אין תלמידים. הירשמו, והמורה יאשר אתכם' : 'לוחצים על השם שלכם ומקישים את הקוד הסודי (4 ספרות)',
+                textAlign: TextAlign.center, style: TextStyle(fontSize: 16, color: RK.muted)),
+            const SizedBox(height: 12),
+            if (all.length > 6)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: TextField(
+                  onChanged: (v) => setState(() => _q = v.trim()),
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.search),
+                    hintText: 'חיפוש שם',
+                    filled: true,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+                  ),
+                ),
+              ),
             Expanded(
               child: GridView.builder(
                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -83,7 +99,8 @@ class _LoginScreenState extends State<LoginScreen> {
               onPressed: _register,
               child: const Text('+ הרשמה של שחקן חדש', style: TextStyle(fontSize: 17)),
             ),
-            TextButton(onPressed: () => _openPin(null), child: Text('כניסת מנהל', style: TextStyle(color: RK.muted, fontSize: 16))),
+            Text('שכחתם את הקוד? המורה יכול לאפס אותו בכניסת מורה.', style: TextStyle(color: RK.muted, fontSize: 13)),
+            TextButton(onPressed: () => _openPin(null), child: Text('כניסת מורה / מנהל', style: TextStyle(color: RK.muted, fontSize: 16))),
           ]),
         ),
       ),

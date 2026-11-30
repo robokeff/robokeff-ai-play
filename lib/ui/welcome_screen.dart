@@ -17,6 +17,26 @@ class WelcomeScreen extends StatefulWidget {
 
 class _WelcomeScreenState extends State<WelcomeScreen> {
   String _version = '';
+  final _led = List<bool>.generate(35, (i) => const {9, 11, 15, 17, 22, 23, 24}.contains(i));
+
+  void _students() => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LoginScreen())).then((_) {
+        if (mounted) setState(() {});
+      });
+
+  static const _features = [
+    ('✋', 'שליטה ביד', 'מחוות יד מזיזות את הרובוט'),
+    ('🧍', 'גוף וקפיצה', 'שלד הגוף מסומן במצלמה'),
+    ('🙂', 'פנים והבעות', 'חיוך והטיית ראש = פקודה'),
+    ('🃏', 'כרטיסים', '30 כרטיסים להדפסה'),
+    ('🕹️', 'ג\'ויסטיק', 'נוהגים עם האגודל'),
+    ('🎤', 'פקודות קוליות', '"קדימה", "עצור", "אדום"'),
+    ('🧩', 'תכנות בבלוקים', 'לולאות, תנאים וחיישנים'),
+    ('📏', 'הכללים שלי', 'אתם קובעים מה קורה'),
+    ('🖼', 'ציורי LED', 'מציירים על מסך הבקר'),
+    ('🎵', 'מנגינות', 'מלחינים ומשמיעים'),
+    ('🔤', 'טקסט על הבקר', 'עברית ואנגלית'),
+    ('🤖', 'רובוט וירטואלי', 'משחקים גם בלי רובוט'),
+  ];
 
   @override
   void initState() {
@@ -32,6 +52,34 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     final opens = app.pins.appOpens;
     final entries = app.pins.totalEntries;
     return Scaffold(
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          decoration: BoxDecoration(color: RK.navy, boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 12)]),
+          child: Row(children: [
+            Expanded(
+              flex: 3,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: RK.orange, foregroundColor: RK.nightFixed, minimumSize: const Size.fromHeight(58)),
+                onPressed: _students,
+                icon: const Icon(Icons.groups, size: 26),
+                label: const Text('כניסת תלמידים', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              flex: 2,
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(foregroundColor: RK.text, minimumSize: const Size.fromHeight(58)),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PinScreen(player: null))),
+                icon: const Icon(Icons.school),
+                label: const Text('מורה / מנהל'),
+              ),
+            ),
+          ]),
+        ),
+      ),
       body: Stack(children: [
         const Positioned.fill(child: CustomPaint(painter: DotsPainter())),
         SafeArea(
@@ -116,9 +164,93 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                   const SizedBox(height: 22),
                   FilledButton(
                     style: FilledButton.styleFrom(backgroundColor: RK.orange, foregroundColor: RK.nightFixed, minimumSize: const Size.fromHeight(60)),
-                    onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LoginScreen())).then((_) => setState(() {})),
-                    child: const Text('מתחילים לשחק', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                    onPressed: _students,
+                    child: const Text('מתחילים — כניסת תלמידים', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
                   ),
+                  const SizedBox(height: 26),
+                  const Text('מה יש באפליקציה', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 10),
+                  GridView.count(
+                    crossAxisCount: MediaQuery.sizeOf(context).width > 600 ? 4 : 2,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    mainAxisSpacing: 10,
+                    crossAxisSpacing: 10,
+                    childAspectRatio: 1.45,
+                    children: [
+                      for (final f in _features)
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(color: RK.navy, borderRadius: BorderRadius.circular(18), border: Border.all(color: RK.textA(0.08))),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(f.$1, style: const TextStyle(fontSize: 24)),
+                            const Spacer(),
+                            Text(f.$2, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                            Text(f.$3, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: RK.muted)),
+                          ]),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 26),
+                  const Text('איך מתחילים', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 10),
+                  for (final (i, st) in const [
+                    ('כניסת תלמידים', 'לוחצים על השם שלכם ומקישים קוד סודי של 4 ספרות. תלמיד חדש? נרשמים והמורה מאשר.'),
+                    ('בוחרים משחק', 'רובוט וירטואלי, מצב מצלמה, ג\'ויסטיק, קול, בלוקים או כרטיסים.'),
+                    ('מחברים רובוט M5', 'מדליקים את הבקר ו-Bluetooth, לוחצים "חיבור". הכפתור האדום עוצר הכול.'),
+                  ].indexed)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        CircleAvatar(radius: 18, backgroundColor: RK.orange, child: Text('${i + 1}', style: TextStyle(color: RK.nightFixed, fontWeight: FontWeight.w900))),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(st.$1, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                            Text(st.$2, style: TextStyle(fontSize: 14.5, color: RK.muted, height: 1.4)),
+                          ]),
+                        ),
+                      ]),
+                    ),
+                  const SizedBox(height: 16),
+                  // הדגמה קטנה: מסך הלד של הבקר
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(color: RK.navy, borderRadius: BorderRadius.circular(22)),
+                    child: Column(children: [
+                      const Text('נסו: ציור על מסך הבקר', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 4),
+                      Text('לוחצים על הנקודות', style: TextStyle(color: RK.muted, fontSize: 13)),
+                      const SizedBox(height: 10),
+                      Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(color: RK.nightFixed, borderRadius: BorderRadius.circular(16)),
+                          child: Column(mainAxisSize: MainAxisSize.min, children: [
+                            for (var y = 0; y < 5; y++)
+                              Row(mainAxisSize: MainAxisSize.min, children: [
+                                for (var x = 0; x < 7; x++)
+                                  GestureDetector(
+                                    onTap: () => setState(() => _led[y * 7 + x] = !_led[y * 7 + x]),
+                                    child: Container(
+                                      margin: const EdgeInsets.all(4),
+                                      width: 28,
+                                      height: 28,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: _led[y * 7 + x] ? const Color(0xFFFF5A6E) : const Color(0xFF1F2B4D),
+                                        boxShadow: _led[y * 7 + x] ? const [BoxShadow(color: Color(0xFFFF5A6E), blurRadius: 10)] : null,
+                                      ),
+                                    ),
+                                  ),
+                              ]),
+                          ]),
+                        ),
+                      ),
+                    ]),
+                  ),
+                  const SizedBox(height: 22),
                   const SizedBox(height: 10),
                   OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(foregroundColor: RK.text, minimumSize: const Size.fromHeight(52)),
