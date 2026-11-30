@@ -728,8 +728,14 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     _programRunning = false;
     _blockRunner?.cancel();
     if (!_m5) return;
-    // הנעה דיפרנציאלית: קדימה + פנייה
-    final l = (v.dy + v.dx).clamp(-1.0, 1.0), rr = (v.dy - v.dx).clamp(-1.0, 1.0);
+    // הנעה דיפרנציאלית: קדימה + פנייה. עוצמה בשתי מדרגות (70% / 100% מהסרגל) — מספיק חזק כדי לזוז
+    var l = v.dy + v.dx, rr = v.dy - v.dx;
+    final big = math.max(l.abs(), rr.abs());
+    final level = v.distance < 0.65 ? 0.7 : 1.0;
+    if (big > 0) {
+      l = l / big * level;
+      rr = rr / big * level;
+    }
     final q = ((l * 10).round(), (rr * 10).round());
     final now = DateTime.now();
     if (q == (0, 0)) {
@@ -737,13 +743,15 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
       _joyLast = q;
       return;
     }
-    final changed = _joyLast == null || (q.$1 - _joyLast!.$1).abs() + (q.$2 - _joyLast!.$2).abs() >= 3;
-    if ((changed && now.difference(_joySent) > const Duration(milliseconds: 250)) || now.difference(_joySent) > const Duration(milliseconds: 1100)) {
+    final changed = _joyLast == null || (q.$1 - _joyLast!.$1).abs() + (q.$2 - _joyLast!.$2).abs() >= 4;
+    if ((changed && now.difference(_joySent) > const Duration(milliseconds: 300)) || now.difference(_joySent) > const Duration(milliseconds: 1400)) {
       _joySent = now;
       _joyLast = q;
-      app.m5.tank(q.$1 / 10, q.$2 / 10, maxDuration: const Duration(milliseconds: 1500)).catchError((Object e) {
-        if (e is PendingHardwareVerification) {
-          _m5Note ??= 'הבקר מחובר, אבל "הרובוט האמיתי זז" כבוי. לוחצים "להפעיל רובוט" למעלה.';
+      app.m5.tank(q.$1 / 10, q.$2 / 10, maxDuration: const Duration(milliseconds: 2000)).catchError((Object e) {
+        if (mounted) {
+          setState(() => _m5Note = e is PendingHardwareVerification
+              ? 'הבקר מחובר, אבל "הרובוט האמיתי זז" כבוי. לוחצים "להפעיל רובוט" למעלה.'
+              : 'הרובוט לא הגיב: $e');
         }
       });
     }
@@ -775,7 +783,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     } else {
       robot.turn(v.dx, maxDuration: d);
     }
-    if (_m5 && DateTime.now().difference(_joySent) > const Duration(milliseconds: 1100)) _joyMove(v);
+    if (_m5 && DateTime.now().difference(_joySent) > const Duration(milliseconds: 1400)) _joyMove(v);
   }
 
   // ================= פקודות קוליות =================

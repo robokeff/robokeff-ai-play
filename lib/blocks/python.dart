@@ -124,20 +124,24 @@ class BlockPython {
     _emit(program, 1, body);
     return '''import rcu
 import motor
-import time
 try:
     import sensor
 except ImportError:
     sensor = None
-_rk_t0 = time.ticks_ms()
+_rk_ms = [0]
 def _rk_check():
-    if time.ticks_diff(time.ticks_ms(), _rk_t0) > ${maxSeconds * 1000}:
+    if _rk_ms[0] > ${maxSeconds * 1000}:
         raise KeyboardInterrupt()
 def _rk_wait(s):
-    _rk_end = time.ticks_add(time.ticks_ms(), int(s * 1000))
-    while time.ticks_diff(_rk_end, time.ticks_ms()) > 0:
+    n = int(s * 20)
+    for _rk_i in range(n):
+        rcu.SetWaitForTime(0.05)
+        _rk_ms[0] += 50
         _rk_check()
-        time.sleep_ms(20)
+    r = s - n * 0.05
+    if r > 0.001:
+        rcu.SetWaitForTime(r)
+        _rk_ms[0] += int(r * 1000)
 def _rk_motors(a, b):
     motor.SetMotor(1, a)
     motor.SetMotor(2, b)

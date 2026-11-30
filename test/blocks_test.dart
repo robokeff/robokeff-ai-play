@@ -140,4 +140,10 @@ void main() {
     expect(v['btnR'], 0);
     expect(M5Repl.parseSensors('nothing'), isEmpty);
   });
+
+  test('תוכנית לבקר בלי מודול time (רק rcu.SetWaitForTime שנבדק ברובוט)', () {
+    final code = BlockPython(M5MotorConfig()).compile([Block(BlockType.action, action: RobotAction.forward), Block(BlockType.wait, seconds: 1)]);
+    expect(code, isNot(contains('import time')));
+    expect(code, contains('rcu.SetWaitForTime(0.05)'));
+  });
 }

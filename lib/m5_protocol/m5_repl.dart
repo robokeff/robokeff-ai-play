@@ -36,15 +36,18 @@ class M5Repl {
   /// הבקר עצמו עוצר את המנועים בסוף הזמן. (ממתין לאימות על בקר פיזי)
   static String timedMotors(int m1, int m2, double seconds) {
     final s = seconds.toStringAsFixed(2);
+    // נעצר לבד בסוף הזמן. אם הפקודה הבאה קוטעת (Ctrl-C) — לא עוצרים, כדי שהתנועה תמשיך חלק
+    // עד שהפקודה החדשה קובעת מהירות (אחרת הרובוט "נרעד" ולא זז). עצירה = stopAll.
     return 'import rcu\n'
         'import motor\n'
+        'motor.SetMotor(1, $m1)\n'
+        'motor.SetMotor(2, $m2)\n'
         'try:\n'
-        '    motor.SetMotor(1, $m1)\n'
-        '    motor.SetMotor(2, $m2)\n'
         '    rcu.SetWaitForTime($s)\n'
-        'finally:\n'
         '    motor.SetMotorStop(1)\n'
-        '    motor.SetMotorStop(2)\n';
+        '    motor.SetMotorStop(2)\n'
+        'except KeyboardInterrupt:\n'
+        '    pass\n';
   }
 
   /// עצירה מלאה — אותן קריאות שהאתר משתמש בהן.

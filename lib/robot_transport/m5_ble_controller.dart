@@ -375,7 +375,13 @@ class M5BleController extends RobotController {
         } catch (e) {
           lastError = '$e';
           _log('motion error: $e');
-          if (_pendingMotion == null) rethrow;
+          if (_pendingMotion == null) {
+            // הפקודה הקודמת נקטעה והחדשה נכשלה — לא משאירים מנועים דולקים
+            try {
+              await _exec(M5Repl.stopAll, timeout: const Duration(seconds: 4));
+            } catch (_) {}
+            rethrow;
+          }
         }
       }
     } finally {

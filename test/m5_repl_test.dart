@@ -44,13 +44,14 @@ void main() {
     ]);
   });
 
-  test('תוכנית תנועה מוגבלת בזמן עם finally שעוצר', () {
+  test('תוכנית תנועה: נעצרת בסוף הזמן, וכשקוטעים אותה — התנועה ממשיכה חלק', () {
     final p = M5Repl.timedMotors(30, -30, 1.2);
     expect(p, contains('motor.SetMotor(1, 30)'));
     expect(p, contains('motor.SetMotor(2, -30)'));
     expect(p, contains('rcu.SetWaitForTime(1.20)'));
-    expect(p.indexOf('finally:'), lessThan(p.indexOf('motor.SetMotorStop(1)')));
+    expect(p.indexOf('rcu.SetWaitForTime(1.20)'), lessThan(p.indexOf('motor.SetMotorStop(1)')));
     expect(p, contains('motor.SetMotorStop(2)'));
+    expect(p, contains('except KeyboardInterrupt'));
   });
 
   test('עצירה כוללת SetRcuStop', () => expect(M5Repl.stopAll, contains('rcu.SetRcuStop()')));
