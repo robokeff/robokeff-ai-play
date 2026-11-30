@@ -74,16 +74,16 @@ List<Pt> uprightLandmarks(List<Pt> lm, int rot) => switch (rot % 360) {
     };
 
 /// שליטה באצבעות: אצבע אחת או כמה אצבעות מורמות.
-enum FingerSign { thumb, index, pinky, two, three }
+enum FingerSign { thumb, pointer, pinky, two, three }
 
 const fingerNames = {
   FingerSign.thumb: 'אגודל למעלה',
-  FingerSign.index: 'אצבע מורה',
+  FingerSign.pointer: 'אצבע מורה',
   FingerSign.pinky: 'זרת',
   FingerSign.two: 'שתי אצבעות (✌)',
   FingerSign.three: 'שלוש אצבעות',
 };
-const fingerEmoji = {FingerSign.thumb: '👍', FingerSign.index: '☝', FingerSign.pinky: '🤙', FingerSign.two: '✌', FingerSign.three: '🤟'};
+const fingerEmoji = {FingerSign.thumb: '👍', FingerSign.pointer: '☝', FingerSign.pinky: '🤙', FingerSign.two: '✌', FingerSign.three: '🤟'};
 
 /// אילו אצבעות פרושות: [אגודל, מורה, אמה, קמיצה, זרת]. לא תלוי בסיבוב היד.
 List<bool> fingersUp(List<Pt> lm) {
@@ -100,7 +100,7 @@ FingerSign? classifyFingers(List<Pt>? lm) {
   final u = fingersUp(lm);
   final (t, i, m, r, p) = (u[0], u[1], u[2], u[3], u[4]);
   if (t && !i && !m && !r && !p) return FingerSign.thumb;
-  if (i && !m && !r && !p) return FingerSign.index;
+  if (i && !m && !r && !p) return FingerSign.pointer;
   if (p && !i && !m && !r) return FingerSign.pinky;
   if (i && m && !r && !p) return FingerSign.two;
   if (i && m && r && !p) return FingerSign.three;

@@ -12,10 +12,10 @@ class BlockPython {
   BlockPython(this.cfg, {this.maxSeconds = 60});
 
   static String sensorExpr(SensorKind k) => switch (k) {
-        SensorKind.distance => 'sensor.GetHCSR04Data(1)',
-        SensorKind.tiltX => 'sensor.GetTiltAxis(1, 0)',
-        SensorKind.tiltY => 'sensor.GetTiltAxis(1, 1)',
-        SensorKind.color => 'sensor.GetColorSensor(1, 4)',
+        SensorKind.distance => 'sensor.GetHCSR04Data(${M5Ports.distance})',
+        SensorKind.tiltX => 'sensor.GetTiltAxis(${M5Ports.tilt}, 0)',
+        SensorKind.tiltY => 'sensor.GetTiltAxis(${M5Ports.tilt}, 1)',
+        SensorKind.color => 'sensor.GetColorSensor(${M5Ports.color}, 4)',
         SensorKind.touchLeft => 'rcu.GetRcuButton(1, 1)',
         SensorKind.touchRight => 'rcu.GetRcuButton(2, 1)',
       };
@@ -145,7 +145,7 @@ def _rk_stop():
     motor.SetMotorStop(2)
 def _rk_led(c):
     if sensor:
-        sensor.SetFullColorLed(1, c)
+        sensor.SetFullColorLed(${M5Ports.led}, c)
 def _rk_read(f):
     try:
         v = f()

@@ -33,7 +33,11 @@ class AppState extends ChangeNotifier {
   void loadM5() {
     final raw = pins.prefs.getString('m5_config_v2');
     if (raw != null) m5.config = M5MotorConfig.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    final ports = pins.prefs.getString('m5_ports_v1');
+    if (ports != null) M5Ports.fromJson(jsonDecode(ports) as Map<String, dynamic>);
   }
+
+  Future<void> savePorts() => pins.prefs.setString('m5_ports_v1', jsonEncode(M5Ports.toJson()));
 
   Future<void> saveM5() => pins.prefs.setString('m5_config_v2', jsonEncode(m5.config.toJson()));
 
@@ -171,7 +175,7 @@ class AppState extends ChangeNotifier {
   /// מה עושות האצבעות (במצב יד).
   static const fingerDefaults = {
     FingerSign.thumb: [RobotAction.dance],
-    FingerSign.index: [RobotAction.forward],
+    FingerSign.pointer: [RobotAction.forward],
     FingerSign.pinky: [RobotAction.beep],
     FingerSign.two: [RobotAction.spin],
     FingerSign.three: [RobotAction.wave],

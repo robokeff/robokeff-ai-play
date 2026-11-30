@@ -25,7 +25,7 @@ List<Pt> hand({bool thumb = false, bool index = false, bool middle = false, bool
 
 void main() {
   test('אצבעות', () {
-    expect(classifyFingers(hand(index: true)), FingerSign.index);
+    expect(classifyFingers(hand(index: true)), FingerSign.pointer);
     expect(classifyFingers(hand(index: true, middle: true)), FingerSign.two);
     expect(classifyFingers(hand(index: true, middle: true, ring: true)), FingerSign.three);
     expect(classifyFingers(hand(pinky: true)), FingerSign.pinky);

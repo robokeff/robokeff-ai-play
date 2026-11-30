@@ -175,9 +175,49 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
     _save();
   }
 
+  // ---------- גרירה ----------
+  bool _dragging = false;
+
+  /// האם [list] נמצאת בתוך [b] (כדי שלא נגרור לולאה לתוך עצמה).
+  bool _inside(Block b, List<Block> list) {
+    if (identical(b.body, list) || identical(b.elseBody, list)) return true;
+    return [...b.body, ...b.elseBody].any((c) => _inside(c, list));
+  }
+
+  Widget _drop(List<Block> into, int index, {bool emptyBody = false}) => DragTarget<_Drag>(
+        onWillAcceptWithDetails: (d) => !identical(d.data.b, into) && !_inside(d.data.b, into),
+        onAcceptWithDetails: (d) {
+          final from = d.data.from;
+          final old = from.indexOf(d.data.b);
+          if (old < 0) return;
+          var at = index;
+          if (identical(from, into) && old < at) at--;
+          from.removeAt(old);
+          into.insert(at.clamp(0, into.length), d.data.b);
+          _save();
+        },
+        builder: (context, cand, _) {
+          final hot = cand.isNotEmpty;
+          final h = hot ? 40.0 : (_dragging ? (emptyBody ? 34.0 : 14.0) : (emptyBody ? 0.0 : 4.0));
+          return AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            height: h,
+            margin: const EdgeInsets.symmetric(vertical: 1),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: hot ? RK.orange.withValues(alpha: 0.35) : (_dragging ? RK.blue.withValues(alpha: 0.10) : Colors.transparent),
+              borderRadius: BorderRadius.circular(10),
+              border: _dragging ? Border.all(color: hot ? RK.orange : RK.blue.withValues(alpha: 0.3)) : null,
+            ),
+            child: hot || (_dragging && emptyBody) ? Text(hot ? 'משחררים כאן' : 'גוררים לכאן', style: const TextStyle(fontSize: 13)) : null,
+          );
+        },
+      );
+
   Widget _list(List<Block> list, int depth) {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      for (var i = 0; i < list.length; i++) _blockTile(list, i, depth),
+      for (var i = 0; i < list.length; i++) ...[_drop(list, i), _blockTile(list, i, depth)],
+      _drop(list, list.length, emptyBody: list.isEmpty && depth > 0),
       Padding(
         padding: EdgeInsetsDirectional.only(start: depth == 0 ? 0 : 4, top: 2, bottom: 6),
         child: Align(
@@ -234,10 +274,31 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
         ),
       ),
     );
+    final draggable = LongPressDraggable<_Drag>(
+      data: _Drag(list, b),
+      hapticFeedbackOnStart: true,
+      onDragStarted: () => setState(() => _dragging = true),
+      onDragEnd: (_) => setState(() => _dragging = false),
+      onDraggableCanceled: (_, __) => setState(() => _dragging = false),
+      feedback: Material(
+        elevation: 8,
+        color: color,
+        borderRadius: BorderRadius.circular(14),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 280),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Text(describe(b), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Colors.white)),
+          ),
+        ),
+      ),
+      childWhenDragging: Opacity(opacity: 0.3, child: tile),
+      child: tile,
+    );
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.only(bottom: 2),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        tile,
+        draggable,
         if (b.isContainer)
           Container(
             margin: const EdgeInsetsDirectional.only(start: 18, top: 4),
@@ -291,6 +352,12 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
         child: Column(children: [
           Expanded(
             child: ListView(padding: const EdgeInsets.fromLTRB(14, 8, 14, 16), children: [
+              if (p.blocks.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text('✋ לחיצה ארוכה על בלוק וגרירה — כדי לשנות סדר או להכניס ללולאה / לתנאי',
+                      style: TextStyle(color: RK.muted, fontSize: 13)),
+                ),
               if (p.blocks.isEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 24),
@@ -920,4 +987,12 @@ class _SimPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SimPainter old) => true;
+}
+
+
+/// מה נגרר: הבלוק והרשימה שממנה הוא בא.
+class _Drag {
+  final List<Block> from;
+  final Block b;
+  const _Drag(this.from, this.b);
 }

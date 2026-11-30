@@ -339,8 +339,8 @@ class M5BleController extends RobotController {
   Future<void> setLedMix(int r, int g, int b, {double seconds = 3}) =>
       _exec(M5Repl.rgbMix(r, g, b, seconds: seconds), timeout: Duration(milliseconds: (seconds * 1000).round() + 6000));
 
-  Future<String?> readDistance() => readValue('sensor.GetHCSR04Data(1)');
-  Future<String?> readTilt(int axis) => readValue('sensor.GetTiltAxis(1, $axis)');
+  Future<String?> readDistance() => readValue('sensor.GetHCSR04Data(${M5Ports.distance})');
+  Future<String?> readTilt(int axis) => readValue('sensor.GetTiltAxis(${M5Ports.tilt}, $axis)');
 
   // ================= פקודות =================
 

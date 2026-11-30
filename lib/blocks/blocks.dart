@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../game_engine/actions.dart';
 import '../gesture_rules/gesture.dart';
+import '../m5_protocol/m5_repl.dart';
 import '../media/hebrew_display.dart';
 import '../media/led_drawing.dart';
 import '../media/melody.dart';
@@ -140,7 +141,13 @@ const motorNames = {
 String conditionText(Block b) {
   if (isTouch(b.sensor)) return '${sensorNames[b.sensor]} ${b.value > 0 ? 'לחוץ' : 'לא לחוץ'}';
   final v = b.value % 1 == 0 ? b.value.toInt().toString() : b.value.toStringAsFixed(1);
-  return '${sensorNames[b.sensor]} ${cmpNames[b.cmp]}$v';
+  final port = switch (b.sensor) {
+    SensorKind.distance => M5Ports.distance,
+    SensorKind.tiltX || SensorKind.tiltY => M5Ports.tilt,
+    SensorKind.color => M5Ports.color,
+    _ => 0,
+  };
+  return '${sensorNames[b.sensor]}${port > 0 ? ' (P$port)' : ''} ${cmpNames[b.cmp]}$v';
 }
 
 /// תיאור בעברית של בלוק (לעורך ולתצוגת ההרצה).

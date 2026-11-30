@@ -57,7 +57,7 @@ class M5Repl {
       '    rcu.SetRcuStop()\n';
 
   /// נורת LED במודול P1: 0 כבוי, 1 אדום, 2 ירוק, 3 כחול (כמו בבלוקים של האתר).
-  static String led(int code) => 'import sensor\nsensor.SetFullColorLed(1, $code)\n';
+  static String led(int code) => 'import sensor\nsensor.SetFullColorLed(${M5Ports.led}, $code)\n';
 
   static int ledCode(int r, int g, int b) {
     if (r < 40 && g < 40 && b < 40) return 0;
@@ -109,15 +109,15 @@ class M5Repl {
     add({ch[0].$2}, ch[0].$1 - ch[1].$1);
     add({}, 255 - ch[0].$1);
     final cycles = (seconds.clamp(0.5, 10) / period).round();
-    final body = steps.map((st) => '    sensor.SetFullColorLed(1, ${st.$1})\n    rcu.SetWaitForTime(${st.$2.toStringAsPrecision(5)})\n').join();
-    return 'import rcu\nimport sensor\nfor _robokeff_rgb_cycle in range($cycles):\n${body}sensor.SetFullColorLed(1, 0)\n';
+    final body = steps.map((st) => '    sensor.SetFullColorLed(${M5Ports.led}, ${st.$1})\n    rcu.SetWaitForTime(${st.$2.toStringAsPrecision(5)})\n').join();
+    return 'import rcu\nimport sensor\nfor _robokeff_rgb_cycle in range($cycles):\n${body}sensor.SetFullColorLed(${M5Ports.led}, 0)\n';
   }
 
   // ---------- חיישנים: קריאה אחת לכולם ----------
 
   /// תוכנית שמדפיסה את כל החיישנים בשורה אחת: ROBOKEFF_M5_SENSORS:dist=12,tilt0=…
   /// כל חיישן בתוך try — חיישן שלא מחובר מחזיר error ולא מפיל את השאר.
-  static const sensorSnapshot = 'import rcu\n'
+  static String get sensorSnapshot => 'import rcu\n'
       'try:\n'
       '    import sensor\n'
       'except ImportError:\n'
@@ -128,11 +128,11 @@ class M5Repl {
       '    except Exception:\n'
       '        return k + "=error"\n'
       'print("ROBOKEFF_M5_SENSORS:" + ",".join([\n'
-      '    _rk("dist", lambda: sensor.GetHCSR04Data(1)),\n'
-      '    _rk("tilt0", lambda: sensor.GetTiltAxis(1, 0)),\n'
-      '    _rk("tilt1", lambda: sensor.GetTiltAxis(1, 1)),\n'
-      '    _rk("tilt2", lambda: sensor.GetTiltAxis(1, 2)),\n'
-      '    _rk("color", lambda: sensor.GetColorSensor(1, 4)),\n'
+      '    _rk("dist", lambda: sensor.GetHCSR04Data(${M5Ports.distance})),\n'
+      '    _rk("tilt0", lambda: sensor.GetTiltAxis(${M5Ports.tilt}, 0)),\n'
+      '    _rk("tilt1", lambda: sensor.GetTiltAxis(${M5Ports.tilt}, 1)),\n'
+      '    _rk("tilt2", lambda: sensor.GetTiltAxis(${M5Ports.tilt}, 2)),\n'
+      '    _rk("color", lambda: sensor.GetColorSensor(${M5Ports.color}, 4)),\n'
       '    _rk("btnL", lambda: rcu.GetRcuButton(1, 1)),\n'
       '    _rk("btnR", lambda: rcu.GetRcuButton(2, 1)),\n'
       ']))\n'
@@ -258,4 +258,20 @@ class M5MotorConfig {
         invertRight: j['invertRight'] as bool? ?? true,
         speed: j['speed'] as int? ?? 40,
       );
+}
+
+
+/// לאיזו יציאה בבקר (P1/P2/P3) מחובר כל חיישן. זה משנה — הקוד שנשלח לבקר משתמש במספר הזה.
+class M5Ports {
+  static int distance = 1, tilt = 1, color = 1, led = 1;
+  static const ports = [1, 2, 3];
+
+  static Map<String, int> toJson() => {'distance': distance, 'tilt': tilt, 'color': color, 'led': led};
+  static void fromJson(Map<String, dynamic> j) {
+    int p(String k) => ((j[k] as int?) ?? 1).clamp(1, 3);
+    distance = p('distance');
+    tilt = p('tilt');
+    color = p('color');
+    led = p('led');
+  }
 }

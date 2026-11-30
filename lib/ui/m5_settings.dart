@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../m5_protocol/m5_repl.dart';
 import '../main.dart';
 import 'theme.dart';
 
@@ -92,6 +93,7 @@ class _M5DriveSettingsState extends State<M5DriveSettings> {
               ),
             ]),
           ),
+        const _PortsTile(),
         ExpansionTile(
           title: const Text('הגדרות מתקדמות'),
           children: [
@@ -159,4 +161,52 @@ class _M5SpeedSliderState extends State<M5SpeedSlider> {
       subtitle: slider,
     );
   }
+}
+
+
+/// לאן מחברים כל חיישן בבקר: P1, P2 או P3. נשמר ומשמש בכל מקום (בדיקות, בלוקים, נורה).
+class _PortsTile extends StatefulWidget {
+  const _PortsTile();
+  @override
+  State<_PortsTile> createState() => _PortsTileState();
+}
+
+class _PortsTileState extends State<_PortsTile> {
+  Widget _row(String icon, String name, int value, void Function(int) set) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(children: [
+          Text(icon, style: const TextStyle(fontSize: 20)),
+          const SizedBox(width: 8),
+          Expanded(child: Text(name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600))),
+          SegmentedButton<int>(
+            showSelectedIcon: false,
+            style: const ButtonStyle(visualDensity: VisualDensity.compact),
+            segments: [for (final p in M5Ports.ports) ButtonSegment(value: p, label: Text('P$p'))],
+            selected: {value},
+            onSelectionChanged: (v) async {
+              set(v.first);
+              await app.savePorts();
+              setState(() {});
+            },
+          ),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) => ExpansionTile(
+        initiallyExpanded: true,
+        title: const Text('לאן מחוברים החיישנים', style: TextStyle(fontWeight: FontWeight.w700)),
+        subtitle: Text(
+            'מרחק P${M5Ports.distance} · הטיה P${M5Ports.tilt} · צבע P${M5Ports.color} · נורה P${M5Ports.led}',
+            style: TextStyle(color: RK.muted, fontSize: 13)),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+        children: [
+          Text('בוחרים את היציאה בבקר שאליה מחובר כל רכיב. זה משנה — אחרת החיישן לא ייקרא.',
+              style: TextStyle(color: RK.muted, fontSize: 13)),
+          _row('📏', 'חיישן מרחק (אולטרסוני)', M5Ports.distance, (p) => M5Ports.distance = p),
+          _row('📐', 'חיישן הטיה', M5Ports.tilt, (p) => M5Ports.tilt = p),
+          _row('🎨', 'חיישן צבע', M5Ports.color, (p) => M5Ports.color = p),
+          _row('💡', 'נורת LED צבעונית', M5Ports.led, (p) => M5Ports.led = p),
+        ],
+      );
 }

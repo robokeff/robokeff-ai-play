@@ -105,4 +105,13 @@ void main() {
   });
 
   test('טקסט למסך מסונן', () => expect(M5Repl.screenText('Hi"; import os'), 'import rcu\nrcu.SetDisplayStr("Hi import os")\n'));
+
+  test('יציאות החיישנים P1/P2/P3 נכנסות לקוד', () {
+    M5Ports.fromJson({'distance': 2, 'tilt': 3, 'color': 1, 'led': 2});
+    expect(M5Repl.sensorSnapshot, contains('GetHCSR04Data(2)'));
+    expect(M5Repl.sensorSnapshot, contains('GetTiltAxis(3, 0)'));
+    expect(M5Repl.led(4), contains('SetFullColorLed(2, 4)'));
+    M5Ports.fromJson({});
+    expect(M5Repl.led(4), contains('SetFullColorLed(1, 4)'));
+  });
 }
