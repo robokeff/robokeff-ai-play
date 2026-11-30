@@ -2,7 +2,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 /// שיתוף האפליקציה בוואטסאפ: פותח את וואטסאפ עם הודעה מוכנה וקישור הורדה.
 class WhatsAppShare {
-  static const downloadUrl = 'https://github.com/robokeff/robokeff-ai-play/releases/latest';
+  static const downloadUrl = 'https://robokeff.github.io/robokeff-ai-play/'; // דף הורדה נקי
 
   static String message({String? from}) => [
         '🤖 הכירו את Aikeff של רובוכיף!',

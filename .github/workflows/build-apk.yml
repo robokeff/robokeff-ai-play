@@ -54,6 +54,9 @@ jobs:
         run: |
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk Aikeff-${{ github.run_number }}-arm64.apk
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk Aikeff-${{ github.run_number }}-arm32.apk
+          # שמות קבועים לדף ההורדה (releases/latest/download/...)
+          cp Aikeff-${{ github.run_number }}-arm64.apk Aikeff-arm64.apk
+          cp Aikeff-${{ github.run_number }}-arm32.apk Aikeff-arm32.apk
           ls -la *.apk
 
       - uses: actions/upload-artifact@v4
@@ -71,6 +74,8 @@ jobs:
           files: |
             Aikeff-${{ github.run_number }}-arm64.apk
             Aikeff-${{ github.run_number }}-arm32.apk
+            Aikeff-arm64.apk
+            Aikeff-arm32.apk
           make_latest: true
 
   smoke-test:

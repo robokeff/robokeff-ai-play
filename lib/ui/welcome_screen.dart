@@ -19,6 +19,15 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   String _version = '';
   final _led = List<bool>.generate(35, (i) => const {9, 11, 15, 17, 22, 23, 24}.contains(i));
 
+  int _g = 0; // הדגמת מחוות
+  static const _gestures = [
+    ('✋', 'יד פתוחה', 'קדימה', Alignment(0, -0.75), 0.0),
+    ('✊', 'אגרוף', 'עצור', Alignment(0, 0.1), 0.0),
+    ('👉', 'יד ימינה', 'ימינה', Alignment(0.75, 0.1), 0.25),
+    ('👈', 'יד שמאלה', 'שמאלה', Alignment(-0.75, 0.1), -0.25),
+    ('👇', 'יד למטה', 'אחורה', Alignment(0, 0.8), 0.5),
+  ];
+
   void _students() => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LoginScreen())).then((_) {
         if (mounted) setState(() {});
       });
@@ -166,6 +175,45 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                     style: FilledButton.styleFrom(backgroundColor: RK.orange, foregroundColor: RK.nightFixed, minimumSize: const Size.fromHeight(60)),
                     onPressed: _students,
                     child: const Text('מתחילים — כניסת תלמידים', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                  ),
+                  const SizedBox(height: 26),
+                  // הדגמה: מחווה → הרובוט זז (כמו בדף הנחיתה)
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(color: RK.navy, borderRadius: BorderRadius.circular(22)),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      const Text('נסו: מראים מחווה — הרובוט זז', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 10),
+                      Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
+                        for (final (i, g) in _gestures.indexed)
+                          ChoiceChip(label: Text('${g.$1} ${g.$2}'), selected: i == _g, onSelected: (_) => setState(() => _g = i)),
+                      ]),
+                      const SizedBox(height: 12),
+                      Container(
+                        height: 170,
+                        decoration: BoxDecoration(
+                          color: RK.night,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: RK.sky.withValues(alpha: 0.25)),
+                        ),
+                        child: Stack(children: [
+                          const Positioned.fill(child: CustomPaint(painter: DotsPainter())),
+                          AnimatedAlign(
+                            duration: const Duration(milliseconds: 650),
+                            curve: Curves.easeInOutCubic,
+                            alignment: _gestures[_g].$4,
+                            child: AnimatedRotation(
+                              duration: const Duration(milliseconds: 650),
+                              turns: _gestures[_g].$5,
+                              child: const Padding(padding: EdgeInsets.all(8), child: RobokeffLogo(size: 56)),
+                            ),
+                          ),
+                        ]),
+                      ),
+                      const SizedBox(height: 8),
+                      Text('${_gestures[_g].$1} ${_gestures[_g].$2} ← הרובוט: ${_gestures[_g].$3}',
+                          textAlign: TextAlign.center, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: RK.accentText)),
+                    ]),
                   ),
                   const SizedBox(height: 26),
                   const Text('מה יש באפליקציה', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
