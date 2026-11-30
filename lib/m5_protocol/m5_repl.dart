@@ -66,6 +66,92 @@ class M5Repl {
     return 3;
   }
 
+  // ---------- נורת LED: כל הצבעים ----------
+
+  /// פלטת הצבעים של SetFullColorLed. 0–4 ו-7 נגזרו מקוד האתר (כולל ערבוב ה-RGB שלו);
+  /// 5 ו-6 לא מופיעים באתר — מסומנים "ניסיוני".
+  static const ledPalette = <LedColor>[
+    LedColor(0, 'כבוי', 0xFF3A3F4B, true),
+    LedColor(1, 'אדום', 0xFFFF3B30, true),
+    LedColor(2, 'ירוק', 0xFF34C759, true),
+    LedColor(3, 'כחול', 0xFF2F6BFF, true),
+    LedColor(4, 'צהוב', 0xFFFFD60A, true),
+    LedColor(7, 'לבן', 0xFFFFFFFF, true),
+    LedColor(5, 'תכלת', 0xFF32D2F5, false),
+    LedColor(6, 'סגול', 0xFFBF5AF2, false),
+  ];
+
+  /// קוד הפלטה לשילוב ערוצים דולקים (r,g,b). null = לא ידוע.
+  static int? comboCode(bool r, bool g, bool b) => switch ((r, g, b)) {
+        (false, false, false) => 0,
+        (true, false, false) => 1,
+        (false, true, false) => 2,
+        (false, false, true) => 3,
+        (true, true, false) => 4,
+        (true, true, true) => 7,
+        (false, true, true) => 5, // ניסיוני
+        (true, false, true) => 6, // ניסיוני
+      };
+
+  /// צבע חופשי (RGB) בערבוב מהיר, בדיוק כמו "LED module RGB" באתר: מחזור של 20ms,
+  /// כל ערוץ דולק לפי העוצמה שלו. הצבע מוצג [seconds] שניות ואז הנורה נכבית.
+  static String rgbMix(int r, int g, int b, {double seconds = 2}) {
+    const period = 0.02;
+    final ch = [(r.clamp(0, 255), 0), (g.clamp(0, 255), 1), (b.clamp(0, 255), 2)]..sort((x, y) => y.$1.compareTo(x.$1));
+    final steps = <(int, double)>[];
+    void add(Set<int> on, int level) {
+      if (level <= 0) return;
+      final code = comboCode(on.contains(0), on.contains(1), on.contains(2))!;
+      steps.add((code, period * level / 255));
+    }
+    add({ch[0].$2, ch[1].$2, ch[2].$2}, ch[2].$1);
+    add({ch[0].$2, ch[1].$2}, ch[1].$1 - ch[2].$1);
+    add({ch[0].$2}, ch[0].$1 - ch[1].$1);
+    add({}, 255 - ch[0].$1);
+    final cycles = (seconds.clamp(0.5, 10) / period).round();
+    final body = steps.map((st) => '    sensor.SetFullColorLed(1, ${st.$1})\n    rcu.SetWaitForTime(${st.$2.toStringAsPrecision(5)})\n').join();
+    return 'import rcu\nimport sensor\nfor _robokeff_rgb_cycle in range($cycles):\n${body}sensor.SetFullColorLed(1, 0)\n';
+  }
+
+  // ---------- חיישנים: קריאה אחת לכולם ----------
+
+  /// תוכנית שמדפיסה את כל החיישנים בשורה אחת: ROBOKEFF_M5_SENSORS:dist=12,tilt0=…
+  /// כל חיישן בתוך try — חיישן שלא מחובר מחזיר error ולא מפיל את השאר.
+  static const sensorSnapshot = 'import rcu\n'
+      'try:\n'
+      '    import sensor\n'
+      'except ImportError:\n'
+      '    sensor = None\n'
+      'def _rk(k, f):\n'
+      '    try:\n'
+      '        return k + "=" + str(f())\n'
+      '    except Exception:\n'
+      '        return k + "=error"\n'
+      'print("ROBOKEFF_M5_SENSORS:" + ",".join([\n'
+      '    _rk("dist", lambda: sensor.GetHCSR04Data(1)),\n'
+      '    _rk("tilt0", lambda: sensor.GetTiltAxis(1, 0)),\n'
+      '    _rk("tilt1", lambda: sensor.GetTiltAxis(1, 1)),\n'
+      '    _rk("tilt2", lambda: sensor.GetTiltAxis(1, 2)),\n'
+      '    _rk("color", lambda: sensor.GetColorSensor(1, 4)),\n'
+      '    _rk("btnL", lambda: rcu.GetRcuButton(1, 1)),\n'
+      '    _rk("btnR", lambda: rcu.GetRcuButton(2, 1)),\n'
+      ']))\n'
+      'del _rk\n';
+
+  /// מפרק את שורת החיישנים. ערך שאינו מספר/בוליאני → null.
+  static Map<String, double?> parseSensors(String stdout) {
+    final m = RegExp(r'ROBOKEFF_M5_SENSORS:(\S+)').firstMatch(stdout);
+    if (m == null) return {};
+    final out = <String, double?>{};
+    for (final kv in m.group(1)!.split(',')) {
+      final i = kv.indexOf('=');
+      if (i <= 0) continue;
+      final v = kv.substring(i + 1);
+      out[kv.substring(0, i)] = v == 'True' ? 1 : (v == 'False' ? 0 : double.tryParse(v));
+    }
+    return out;
+  }
+
   static String tone(int hz, int ms) => 'import rcu\nrcu.SetInSound($hz, $ms)\n';
   static String melody(int n) => 'import rcu\nrcu.SetInMelody($n)\n';
   static String screenText(String t) => 'import rcu\nrcu.SetDisplayStr("${t.replaceAll(RegExp(r'[^A-Za-z0-9 !?.:-]'), '')}")\n';
@@ -110,6 +196,14 @@ class M5Repl {
     }
     return -1;
   }
+}
+
+class LedColor {
+  final int code;
+  final String name;
+  final int argb;
+  final bool verified;
+  const LedColor(this.code, this.name, this.argb, this.verified);
 }
 
 class ReplResult {

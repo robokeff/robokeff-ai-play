@@ -1,0 +1,119 @@
+import 'blocks.dart';
+
+/// מה שהמפרש צריך מהסביבה (רובוט במסך, או בדיקות).
+abstract class BlockHost {
+  Future<void> action(Block b); // action / motorOn / stop / beep
+  Future<void> led(int code);
+  Future<double?> sensor(SensorKind k);
+  Future<void> delay(Duration d);
+  void onBlock(Block b) {}
+}
+
+class RunCancelled implements Exception {}
+
+/// מריץ תוכנית בלוקים. בטוח לילדים: עצירה בכל רגע, מגבלת צעדים ומגבלת זמן.
+class BlockRunner {
+  final BlockHost host;
+  final int maxSteps;
+  final Duration maxTime;
+  final DateTime Function() now;
+  bool _cancel = false;
+  int steps = 0;
+  late DateTime _start;
+  String? stoppedBecause;
+
+  BlockRunner(this.host, {this.maxSteps = 5000, this.maxTime = const Duration(minutes: 2), DateTime Function()? clock})
+      : now = clock ?? DateTime.now;
+
+  void cancel() => _cancel = true;
+
+  Future<void> run(List<Block> program) async {
+    _start = now();
+    steps = 0;
+    try {
+      await _list(program);
+    } on RunCancelled {
+      // נעצר
+    } finally {
+      await host.action(Block(BlockType.stop));
+    }
+  }
+
+  void _guard() {
+    if (_cancel) {
+      stoppedBecause ??= 'נעצר';
+      throw RunCancelled();
+    }
+    if (++steps > maxSteps) {
+      stoppedBecause = 'יותר מדי צעדים — התוכנית נעצרה';
+      throw RunCancelled();
+    }
+    if (now().difference(_start) > maxTime) {
+      stoppedBecause = 'עבר הזמן המקסימלי — התוכנית נעצרה';
+      throw RunCancelled();
+    }
+  }
+
+  Future<void> _list(List<Block> bs) async {
+    for (final b in bs) {
+      await _one(b);
+    }
+  }
+
+  Future<bool> test(Block b) async {
+    final v = await host.sensor(b.sensor);
+    if (v == null) return false; // חיישן לא מחובר — התנאי לא מתקיים
+    if (isTouch(b.sensor)) return (v > 0) == (b.value > 0);
+    return switch (b.cmp) {
+      Cmp.less => v < b.value,
+      Cmp.greater => v > b.value,
+      Cmp.equal => (v - b.value).abs() < 0.5,
+    };
+  }
+
+  Future<void> _one(Block b) async {
+    _guard();
+    host.onBlock(b);
+    switch (b.type) {
+      case BlockType.action:
+      case BlockType.motorOn:
+      case BlockType.stop:
+      case BlockType.beep:
+        await host.action(b);
+      case BlockType.led:
+        await host.led(b.led);
+      case BlockType.wait:
+        await _sleep(Duration(milliseconds: (b.seconds.clamp(0, 60) * 1000).round()));
+      case BlockType.repeat:
+        for (var i = 0; i < b.times.clamp(0, 100); i++) {
+          await _list(b.body);
+          _guard();
+        }
+      case BlockType.forever:
+        while (true) {
+          await _list(b.body);
+          _guard();
+          await host.delay(const Duration(milliseconds: 20)); // לא לחנוק את האפליקציה
+        }
+      case BlockType.ifSensor:
+        await _list(await test(b) ? b.body : b.elseBody);
+      case BlockType.waitUntil:
+        while (!await test(b)) {
+          _guard();
+          await host.delay(const Duration(milliseconds: 150));
+        }
+    }
+  }
+
+  /// המתנה שאפשר לעצור באמצע.
+  Future<void> _sleep(Duration d) async {
+    var left = d;
+    const tick = Duration(milliseconds: 100);
+    while (left > Duration.zero) {
+      if (_cancel) throw RunCancelled();
+      final t = left < tick ? left : tick;
+      await host.delay(t);
+      left -= t;
+    }
+  }
+}

@@ -8,6 +8,7 @@ import 'package:permission_handler/permission_handler.dart';
 import '../main.dart';
 import '../robot_transport/robot_controller.dart';
 import 'hand_magic_screen.dart';
+import 'm5_panels.dart';
 import 'm5_settings.dart';
 import 'theme.dart';
 
@@ -156,6 +157,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
             const Text('הגדרות נסיעה', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
             const SizedBox(height: 6),
             M5DriveSettings(onChanged: () => setState(() {})),
+            const SizedBox(height: 12),
+            const M5LedPanel(),
+            const SizedBox(height: 12),
+            const M5SensorPanel(),
             const SizedBox(height: 16),
             const Text('בדיקות — בפעם הראשונה הרימו את הרובוט, גלגלים באוויר', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
             if (!app.m5.motionEnabled)

@@ -281,6 +281,19 @@ class M5BleController extends RobotController {
     return m?.group(1);
   }
 
+  /// כל החיישנים בבת אחת (מרחק, הטיה, צבע, כפתורי מגע).
+  Future<Map<String, double?>> readSensors() async {
+    final r = await _exec(M5Repl.sensorSnapshot, waitForResult: true);
+    return M5Repl.parseSensors(r?.stdout ?? '');
+  }
+
+  /// מריץ תוכנית שלמה (מבלוקים) על הבקר. העצירה — stop() הרגיל (Ctrl-C + עצירת מנועים).
+  Future<void> runProgram(String code) => _exec(code, timeout: const Duration(seconds: 10));
+
+  Future<void> setLedCode(int code) => _exec(M5Repl.led(code));
+  Future<void> setLedMix(int r, int g, int b, {double seconds = 3}) =>
+      _exec(M5Repl.rgbMix(r, g, b, seconds: seconds), timeout: Duration(milliseconds: (seconds * 1000).round() + 6000));
+
   Future<String?> readDistance() => readValue('sensor.GetHCSR04Data(1)');
   Future<String?> readTilt(int axis) => readValue('sensor.GetTiltAxis(1, $axis)');
 

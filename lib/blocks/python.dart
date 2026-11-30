@@ -1,0 +1,135 @@
+import '../game_engine/actions.dart';
+import '../gesture_rules/gesture.dart';
+import '../m5_protocol/m5_repl.dart';
+import 'blocks.dart';
+
+/// מתרגם תוכנית בלוקים ל-MicroPython שרץ על בקר M5 — כמו שהאתר "מתכנתים בכיף" עושה.
+/// בטיחות: מגבלת זמן כוללת, בדיקה בכל לולאה והמתנה, ו-finally שעוצר את המנועים.
+class BlockPython {
+  final M5MotorConfig cfg;
+  final int maxSeconds;
+  BlockPython(this.cfg, {this.maxSeconds = 60});
+
+  static String sensorExpr(SensorKind k) => switch (k) {
+        SensorKind.distance => 'sensor.GetHCSR04Data(1)',
+        SensorKind.tiltX => 'sensor.GetTiltAxis(1, 0)',
+        SensorKind.tiltY => 'sensor.GetTiltAxis(1, 1)',
+        SensorKind.color => 'sensor.GetColorSensor(1, 4)',
+        SensorKind.touchLeft => 'rcu.GetRcuButton(1, 1)',
+        SensorKind.touchRight => 'rcu.GetRcuButton(2, 1)',
+      };
+
+  static String _num(double v) => v % 1 == 0 ? v.toInt().toString() : v.toStringAsFixed(2);
+
+  String condition(Block b) {
+    final e = '_rk_read(lambda: ${sensorExpr(b.sensor)})';
+    if (isTouch(b.sensor)) return b.value > 0 ? '$e > 0' : 'not ($e > 0)';
+    return switch (b.cmp) {
+      Cmp.less => '$e < ${_num(b.value)}',
+      Cmp.greater => '$e > ${_num(b.value)}',
+      Cmp.equal => 'abs($e - ${_num(b.value)}) < 0.5',
+    };
+  }
+
+  String _motors(double left, double right) {
+    final (m1, m2) = cfg.toPorts(left, right);
+    return '_rk_motors($m1, $m2)';
+  }
+
+  String _cmd(RobotCommand c, double speed) => switch (c) {
+        RobotCommand.forward => _motors(speed, speed),
+        RobotCommand.turnLeft => _motors(-speed, speed),
+        RobotCommand.turnRight => _motors(speed, -speed),
+        RobotCommand.stop => '_rk_stop()',
+      };
+
+  void _emit(List<Block> bs, int depth, StringBuffer out) {
+    final pad = '    ' * depth;
+    if (bs.isEmpty) {
+      out.writeln('${pad}pass');
+      return;
+    }
+    for (final b in bs) {
+      switch (b.type) {
+        case BlockType.action:
+          for (final st in actionInfo[b.action]!.carSteps) {
+            out.writeln('$pad${_cmd(st.cmd, st.speed)}');
+            out.writeln('${pad}_rk_wait(${(st.ms / 1000).toStringAsFixed(2)})');
+          }
+          if (b.action == RobotAction.beep) out.writeln('${pad}rcu.SetInSound(1047, 200)');
+          out.writeln('${pad}_rk_stop()');
+        case BlockType.motorOn:
+          out.writeln('$pad${_cmd(b.motor, 1)}');
+        case BlockType.stop:
+          out.writeln('${pad}_rk_stop()');
+        case BlockType.led:
+          out.writeln('${pad}_rk_led(${b.led})');
+        case BlockType.beep:
+          out.writeln('${pad}rcu.SetInSound(1047, 200)');
+        case BlockType.wait:
+          out.writeln('${pad}_rk_wait(${_num(b.seconds.clamp(0, 60).toDouble())})');
+        case BlockType.repeat:
+          out.writeln('${pad}for _rk_i$depth in range(${b.times.clamp(0, 100)}):');
+          out.writeln('$pad    _rk_check()');
+          _emit(b.body, depth + 1, out);
+        case BlockType.forever:
+          out.writeln('${pad}while True:');
+          out.writeln('$pad    _rk_check()');
+          _emit(b.body, depth + 1, out);
+          out.writeln('$pad    _rk_wait(0.02)');
+        case BlockType.ifSensor:
+          out.writeln('${pad}if ${condition(b)}:');
+          _emit(b.body, depth + 1, out);
+          if (b.elseBody.isNotEmpty) {
+            out.writeln('${pad}else:');
+            _emit(b.elseBody, depth + 1, out);
+          }
+        case BlockType.waitUntil:
+          out.writeln('${pad}while not (${condition(b)}):');
+          out.writeln('$pad    _rk_wait(0.05)');
+      }
+    }
+  }
+
+  /// התוכנית המלאה לשליחה לבקר.
+  String compile(List<Block> program) {
+    final body = StringBuffer();
+    _emit(program, 1, body);
+    return '''import rcu
+import motor
+import time
+try:
+    import sensor
+except ImportError:
+    sensor = None
+_rk_t0 = time.ticks_ms()
+def _rk_check():
+    if time.ticks_diff(time.ticks_ms(), _rk_t0) > ${maxSeconds * 1000}:
+        raise KeyboardInterrupt()
+def _rk_wait(s):
+    _rk_end = time.ticks_add(time.ticks_ms(), int(s * 1000))
+    while time.ticks_diff(_rk_end, time.ticks_ms()) > 0:
+        _rk_check()
+        time.sleep_ms(20)
+def _rk_motors(a, b):
+    motor.SetMotor(1, a)
+    motor.SetMotor(2, b)
+def _rk_stop():
+    motor.SetMotorStop(1)
+    motor.SetMotorStop(2)
+def _rk_led(c):
+    if sensor:
+        sensor.SetFullColorLed(1, c)
+def _rk_read(f):
+    try:
+        v = f()
+        return v if isinstance(v, (int, float)) else (1 if v else 0)
+    except Exception:
+        return -1
+try:
+$body
+finally:
+    _rk_stop()
+''';
+  }
+}
