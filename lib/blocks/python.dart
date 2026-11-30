@@ -108,7 +108,7 @@ class BlockPython {
               out.writeln('$pad$line');
             }
           }
-
+        case BlockType.waitUntil:
           out.writeln('${pad}while not (${condition(b)}):');
           out.writeln('$pad    _rk_wait(0.05)');
       }

@@ -135,7 +135,6 @@ class _AdminScreenState extends State<AdminScreen> {
   Widget build(BuildContext context) {
     final players = app.pins.players;
     final pending = players.where((p) => !p.approved).toList();
-    final cfg = app.m5.config;
     return Scaffold(
       appBar: AppBar(title: const Text('לוח ניהול')),
       body: SafeArea(
