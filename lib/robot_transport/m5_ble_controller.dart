@@ -339,6 +339,15 @@ class M5BleController extends RobotController {
   Future<void> setLedMix(int r, int g, int b, {double seconds = 3}) =>
       _exec(M5Repl.rgbMix(r, g, b, seconds: seconds), timeout: Duration(milliseconds: (seconds * 1000).round() + 6000));
 
+  /// בדיקת חיישן מגע חיצוני: (שם הפונקציה שנמצאה, ערך, כל פונקציות Get בבקר).
+  Future<(String, String, String)> probeTouch() async {
+    final r = await _exec(M5Repl.touchProbe, waitForResult: true);
+    final out = r?.stdout ?? '';
+    final t = RegExp(r'ROBOKEFF_TOUCH:(\S+?)=(.*)').firstMatch(out);
+    final f = RegExp(r'ROBOKEFF_FNS:(.*)').firstMatch(out);
+    return (t?.group(1) ?? 'none', (t?.group(2) ?? '').trim(), (f?.group(1) ?? '').trim());
+  }
+
   Future<String?> readDistance() => readValue('sensor.GetHCSR04Data(${M5Ports.distance})');
   Future<String?> readTilt(int axis) => readValue('sensor.GetTiltAxis(${M5Ports.tilt}, $axis)');
 

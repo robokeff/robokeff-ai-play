@@ -117,6 +117,30 @@ class M5Repl {
 
   /// תוכנית שמדפיסה את כל החיישנים בשורה אחת: ROBOKEFF_M5_SENSORS:dist=12,tilt0=…
   /// כל חיישן בתוך try — חיישן שלא מחובר מחזיר error ולא מפיל את השאר.
+  /// חיישן מגע חיצוני (P1–P3): שם הפונקציה לא מתועד באתר — מחפשים בבקר את הפונקציה שקיימת.
+  static const touchNames = ['GetTouch', 'GetTouchSensor', 'GetTouchKey', 'GetButton', 'GetKey', 'GetCollision', 'GetCollisionSensor', 'GetCrash'];
+  static String get touchHelper => 'def _rk_touch(p):\n'
+      '    for n in (${touchNames.map((n) => '"$n"').join(', ')}):\n'
+      '        f = getattr(sensor, n, None)\n'
+      '        if f:\n'
+      '            try:\n'
+      '                return f(p)\n'
+      '            except Exception:\n'
+      '                pass\n'
+      '    return None\n';
+
+  /// בדיקת מגע: מדפיס איזו פונקציה נמצאה, את הערך, ואת כל פונקציות Get שבבקר.
+  static String get touchProbe => 'import sensor\n'
+      'found = [n for n in (${touchNames.map((n) => '"$n"').join(', ')}) if hasattr(sensor, n)]\n'
+      'v = None\n'
+      'if found:\n'
+      '    try:\n'
+      '        v = getattr(sensor, found[0])(${M5Ports.touch})\n'
+      '    except Exception as e:\n'
+      '        v = "error:" + str(e)\n'
+      'print("ROBOKEFF_TOUCH:" + (found[0] if found else "none") + "=" + str(v))\n'
+      'print("ROBOKEFF_FNS:" + "|".join([n for n in dir(sensor) if n.startswith("Get")]))\n';
+
   static String get sensorSnapshot => 'import rcu\n'
       'try:\n'
       '    import sensor\n'
@@ -127,7 +151,9 @@ class M5Repl {
       '        return k + "=" + str(f())\n'
       '    except Exception:\n'
       '        return k + "=error"\n'
+      '$touchHelper'
       'print("ROBOKEFF_M5_SENSORS:" + ",".join([\n'
+      '    _rk("touch", lambda: _rk_touch(${M5Ports.touch})),\n'
       '    _rk("dist", lambda: sensor.GetHCSR04Data(${M5Ports.distance})),\n'
       '    _rk("tilt0", lambda: sensor.GetTiltAxis(${M5Ports.tilt}, 0)),\n'
       '    _rk("tilt1", lambda: sensor.GetTiltAxis(${M5Ports.tilt}, 1)),\n'
@@ -263,15 +289,16 @@ class M5MotorConfig {
 
 /// לאיזו יציאה בבקר (P1/P2/P3) מחובר כל חיישן. זה משנה — הקוד שנשלח לבקר משתמש במספר הזה.
 class M5Ports {
-  static int distance = 1, tilt = 1, color = 1, led = 1;
+  static int distance = 1, tilt = 1, color = 1, led = 1, touch = 1;
   static const ports = [1, 2, 3];
 
-  static Map<String, int> toJson() => {'distance': distance, 'tilt': tilt, 'color': color, 'led': led};
+  static Map<String, int> toJson() => {'distance': distance, 'tilt': tilt, 'color': color, 'led': led, 'touch': touch};
   static void fromJson(Map<String, dynamic> j) {
     int p(String k) => ((j[k] as int?) ?? 1).clamp(1, 3);
     distance = p('distance');
     tilt = p('tilt');
     color = p('color');
     led = p('led');
+    touch = p('touch');
   }
 }

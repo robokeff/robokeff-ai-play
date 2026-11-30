@@ -24,7 +24,7 @@ enum BlockType {
   text, // טקסט על מסך הבקר (עברית/אנגלית)
 }
 
-enum SensorKind { distance, tiltX, tiltY, color, touchLeft, touchRight }
+enum SensorKind { distance, tiltX, tiltY, color, touchLeft, touchRight, touchExt }
 
 enum Cmp { less, greater, equal }
 
@@ -35,11 +35,12 @@ const sensorNames = {
   SensorKind.color: 'חיישן צבע',
   SensorKind.touchLeft: 'מגע שמאל',
   SensorKind.touchRight: 'מגע ימין',
+  SensorKind.touchExt: 'חיישן מגע',
 };
 
 const cmpNames = {Cmp.less: 'קטן מ', Cmp.greater: 'גדול מ', Cmp.equal: 'שווה ל'};
 
-bool isTouch(SensorKind s) => s == SensorKind.touchLeft || s == SensorKind.touchRight;
+bool isTouch(SensorKind s) => s == SensorKind.touchLeft || s == SensorKind.touchRight || s == SensorKind.touchExt;
 
 class Block {
   BlockType type;
@@ -139,12 +140,16 @@ const motorNames = {
 };
 
 String conditionText(Block b) {
-  if (isTouch(b.sensor)) return '${sensorNames[b.sensor]} ${b.value > 0 ? 'לחוץ' : 'לא לחוץ'}';
+  if (isTouch(b.sensor)) {
+    final p = b.sensor == SensorKind.touchExt ? ' (P${M5Ports.touch})' : '';
+    return '${sensorNames[b.sensor]}$p ${b.value > 0 ? 'לחוץ' : 'לא לחוץ'}';
+  }
   final v = b.value % 1 == 0 ? b.value.toInt().toString() : b.value.toStringAsFixed(1);
   final port = switch (b.sensor) {
     SensorKind.distance => M5Ports.distance,
     SensorKind.tiltX || SensorKind.tiltY => M5Ports.tilt,
     SensorKind.color => M5Ports.color,
+    SensorKind.touchExt => M5Ports.touch,
     _ => 0,
   };
   return '${sensorNames[b.sensor]}${port > 0 ? ' (P$port)' : ''} ${cmpNames[b.cmp]}$v';

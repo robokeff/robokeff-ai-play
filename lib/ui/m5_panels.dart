@@ -41,7 +41,7 @@ class _M5LedPanelState extends State<M5LedPanel> {
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('נורת LED (מודול ביציאה P1)', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+          Text('נורת LED (מודול ביציאה P${M5Ports.led})', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
           const SizedBox(height: 10),
           Wrap(spacing: 10, runSpacing: 10, children: [
             for (final c in M5Repl.ledPalette)
@@ -121,6 +121,21 @@ class _M5SensorPanelState extends State<M5SensorPanel> {
   bool live = false, reading = false;
   String? err;
 
+  String? _touchInfo;
+
+  Future<void> _probeTouch() async {
+    setState(() => reading = true);
+    try {
+      final (fn, val, all) = await app.m5.probeTouch();
+      _touchInfo = fn == 'none'
+          ? 'לא נמצאה פונקציית מגע בבקר. הפונקציות שהבקר מכיר: ${all.isEmpty ? '—' : all.replaceAll('|', ', ')}\nשלחו לי את הרשימה ואוסיף.'
+          : 'נמצא: sensor.$fn(P${M5Ports.touch}) = $val\nלחצו על החיישן ובדקו שוב — הערך צריך להשתנות.';
+    } catch (e) {
+      _touchInfo = 'שגיאה: $e';
+    }
+    if (mounted) setState(() => reading = false);
+  }
+
   Future<void> _read() async {
     if (reading || !mounted) return;
     reading = true;
@@ -181,21 +196,32 @@ class _M5SensorPanelState extends State<M5SensorPanel> {
             Switch(value: live, onChanged: _toggle),
           ]),
           const SizedBox(height: 6),
-          tile(Icons.straighten, 'מרחק (P1)', _f('dist', unit: ' ס״מ')),
+          tile(Icons.straighten, 'מרחק (P${M5Ports.distance})', _f('dist', unit: ' ס״מ')),
           const SizedBox(height: 6),
-          tile(Icons.screen_rotation, 'הטיה X', _f('tilt0')),
+          tile(Icons.screen_rotation, 'הטיה X (P${M5Ports.tilt})', _f('tilt0')),
           const SizedBox(height: 6),
-          tile(Icons.screen_rotation_alt, 'הטיה Y', _f('tilt1')),
+          tile(Icons.screen_rotation_alt, 'הטיה Y (P${M5Ports.tilt})', _f('tilt1')),
           const SizedBox(height: 6),
-          tile(Icons.height, 'הטיה Z', _f('tilt2')),
+          tile(Icons.height, 'הטיה Z (P${M5Ports.tilt})', _f('tilt2')),
           const SizedBox(height: 6),
-          tile(Icons.palette, 'חיישן צבע (קוד)', _f('color')),
+          tile(Icons.palette, 'חיישן צבע (P${M5Ports.color})', _f('color')),
           const SizedBox(height: 6),
-          tile(Icons.touch_app, 'מגע — כפתור שמאל', _btn('btnL')),
+          tile(Icons.touch_app, 'חיישן מגע חיצוני (P${M5Ports.touch})', _btn('touch')),
           const SizedBox(height: 6),
-          tile(Icons.touch_app, 'מגע — כפתור ימין', _btn('btnR')),
+          tile(Icons.smart_button, 'כפתור בבקר — שמאל', _btn('btnL')),
+          const SizedBox(height: 6),
+          tile(Icons.smart_button, 'כפתור בבקר — ימין', _btn('btnR')),
           const SizedBox(height: 8),
-          OutlinedButton.icon(onPressed: reading ? null : _read, icon: const Icon(Icons.refresh), label: const Text('קריאה עכשיו')),
+          Row(children: [
+            Expanded(child: OutlinedButton.icon(onPressed: reading ? null : _read, icon: const Icon(Icons.refresh), label: const Text('קריאה עכשיו'))),
+            const SizedBox(width: 8),
+            Expanded(child: OutlinedButton.icon(onPressed: reading ? null : _probeTouch, icon: const Icon(Icons.touch_app), label: const Text('בדיקת מגע'))),
+          ]),
+          if (_touchInfo != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: SelectableText(_touchInfo!, style: const TextStyle(fontSize: 13)),
+            ),
           if (err != null) Text(err!, style: const TextStyle(color: Color(0xFFFF8A95))),
           Text('חיישן שלא מחובר יראה "לא מחובר". יחידות ההטיה וקודי הצבע עדיין לא אומתו על רובוט.', style: TextStyle(fontSize: 12, color: RK.muted)),
         ]),

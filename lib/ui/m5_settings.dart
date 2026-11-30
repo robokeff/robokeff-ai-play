@@ -93,7 +93,7 @@ class _M5DriveSettingsState extends State<M5DriveSettings> {
               ),
             ]),
           ),
-        const _PortsTile(),
+        _PortsTile(onChanged: widget.onChanged),
         ExpansionTile(
           title: const Text('הגדרות מתקדמות'),
           children: [
@@ -166,7 +166,8 @@ class _M5SpeedSliderState extends State<M5SpeedSlider> {
 
 /// לאן מחברים כל חיישן בבקר: P1, P2 או P3. נשמר ומשמש בכל מקום (בדיקות, בלוקים, נורה).
 class _PortsTile extends StatefulWidget {
-  const _PortsTile();
+  final VoidCallback? onChanged;
+  const _PortsTile({this.onChanged});
   @override
   State<_PortsTile> createState() => _PortsTileState();
 }
@@ -187,6 +188,7 @@ class _PortsTileState extends State<_PortsTile> {
               set(v.first);
               await app.savePorts();
               setState(() {});
+              widget.onChanged?.call(); // מעדכן גם את תוויות החיישנים במסך
             },
           ),
         ]),
@@ -197,7 +199,7 @@ class _PortsTileState extends State<_PortsTile> {
         initiallyExpanded: true,
         title: const Text('לאן מחוברים החיישנים', style: TextStyle(fontWeight: FontWeight.w700)),
         subtitle: Text(
-            'מרחק P${M5Ports.distance} · הטיה P${M5Ports.tilt} · צבע P${M5Ports.color} · נורה P${M5Ports.led}',
+            'מרחק P${M5Ports.distance} · הטיה P${M5Ports.tilt} · צבע P${M5Ports.color} · נורה P${M5Ports.led} · מגע P${M5Ports.touch}',
             style: TextStyle(color: RK.muted, fontSize: 13)),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
         children: [
@@ -207,6 +209,7 @@ class _PortsTileState extends State<_PortsTile> {
           _row('📐', 'חיישן הטיה', M5Ports.tilt, (p) => M5Ports.tilt = p),
           _row('🎨', 'חיישן צבע', M5Ports.color, (p) => M5Ports.color = p),
           _row('💡', 'נורת LED צבעונית', M5Ports.led, (p) => M5Ports.led = p),
+          _row('👆', 'חיישן מגע חיצוני', M5Ports.touch, (p) => M5Ports.touch = p),
         ],
       );
 }

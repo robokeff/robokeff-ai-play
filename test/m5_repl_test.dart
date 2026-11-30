@@ -114,4 +114,11 @@ void main() {
     M5Ports.fromJson({});
     expect(M5Repl.led(4), contains('SetFullColorLed(1, 4)'));
   });
+
+  test('חיישן מגע חיצוני לפי היציאה', () {
+    M5Ports.fromJson({'touch': 3});
+    expect(M5Repl.sensorSnapshot, contains('_rk_touch(3)'));
+    expect(M5Repl.touchProbe, contains('(3)'));
+    M5Ports.fromJson({});
+  });
 }

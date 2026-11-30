@@ -439,6 +439,8 @@ class _Palette extends StatelessWidget {
             Block(BlockType.waitUntil, sensor: SensorKind.distance, cmp: Cmp.less, value: 15),
             Block(BlockType.ifSensor, sensor: SensorKind.touchLeft, value: 1),
             Block(BlockType.waitUntil, sensor: SensorKind.touchRight, value: 1),
+            Block(BlockType.ifSensor, sensor: SensorKind.touchExt, value: 1),
+            Block(BlockType.waitUntil, sensor: SensorKind.touchExt, value: 1),
             Block(BlockType.ifSensor, sensor: SensorKind.tiltX, cmp: Cmp.greater, value: 30),
             Block(BlockType.ifSensor, sensor: SensorKind.color, cmp: Cmp.equal, value: 1),
           ]),
@@ -785,6 +787,7 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
         SensorKind.color => _color,
         SensorKind.touchLeft => _touchL ? 1 : 0,
         SensorKind.touchRight => _touchR ? 1 : 0,
+        SensorKind.touchExt => (_touchL || _touchR) ? 1 : 0, // במסך: כל אחד מכפתורי המגע
       };
 
   void _flash(String t) {

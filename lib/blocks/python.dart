@@ -18,6 +18,7 @@ class BlockPython {
         SensorKind.color => 'sensor.GetColorSensor(${M5Ports.color}, 4)',
         SensorKind.touchLeft => 'rcu.GetRcuButton(1, 1)',
         SensorKind.touchRight => 'rcu.GetRcuButton(2, 1)',
+        SensorKind.touchExt => '_rk_touch(${M5Ports.touch})',
       };
 
   static String _num(double v) => v % 1 == 0 ? v.toInt().toString() : v.toStringAsFixed(2);
@@ -146,7 +147,7 @@ def _rk_stop():
 def _rk_led(c):
     if sensor:
         sensor.SetFullColorLed(${M5Ports.led}, c)
-def _rk_read(f):
+${M5Repl.touchHelper}def _rk_read(f):
     try:
         v = f()
         return v if isinstance(v, (int, float)) else (1 if v else 0)
