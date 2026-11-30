@@ -211,7 +211,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
         case RobotCommand.turnRight:
           human.walk(1, max: d);
       }
-      if (widget.useM5) _sendToM5(cmd);
+      if (widget.useM5) _m5Continuous(cmd, refresh);
       return;
     }
     switch (cmd) {
@@ -224,24 +224,38 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
       case RobotCommand.turnRight:
         robot.turn(1, maxDuration: d);
     }
-    if (widget.useM5) _sendToM5(cmd);
+    if (widget.useM5) _m5Continuous(cmd, refresh);
+  }
+
+  DateTime _lastM5Send = DateTime.fromMillisecondsSinceEpoch(0);
+  static const _m5Pulse = Duration(milliseconds: 2000);
+
+  /// תנועה מתמשכת ברובוט האמיתי: כל פקודה רצה בבקר 2 שניות ונעצרת לבד.
+  /// כשמחזיקים את אותה מחווה — מחדשים רק לקראת הסוף, לא כל חצי שנייה.
+  void _m5Continuous(RobotCommand cmd, bool refresh) {
+    final now = DateTime.now();
+    if (refresh && now.difference(_lastM5Send) < const Duration(milliseconds: 1500)) return;
+    _lastM5Send = now;
+    _sendToM5(cmd);
   }
 
   Future<void> _sendToM5(RobotCommand cmd) async {
     try {
       switch (cmd) {
         case RobotCommand.forward:
-          await app.m5.drive(0.3);
+          await app.m5.drive(1, maxDuration: _m5Pulse);
         case RobotCommand.stop:
           await app.m5.stop();
         case RobotCommand.turnLeft:
-          await app.m5.turn(-1);
+          await app.m5.turn(-1, maxDuration: _m5Pulse);
         case RobotCommand.turnRight:
-          await app.m5.turn(1);
+          await app.m5.turn(1, maxDuration: _m5Pulse);
       }
     } on PendingHardwareVerification {
-      _m5Note ??= 'הבקר מחובר, אבל תנועה פיזית כבויה. מדליקים אותה בלוח הניהול אחרי בדיקה. הרובוט על המסך מראה מה היה קורה.';
-    } catch (_) {}
+      _m5Note ??= 'הבקר מחובר, אבל תנועה פיזית כבויה. מדליקים אותה בלוח הניהול (קוד מנהל) ← "תנועה פיזית". הרובוט על המסך מראה מה היה קורה.';
+    } catch (e) {
+      _m5Note = 'הרובוט החזיר שגיאה: $e';
+    }
   }
 
   bool _programRunning = false;

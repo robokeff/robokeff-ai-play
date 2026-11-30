@@ -38,6 +38,9 @@ class M5BleController extends RobotController {
   M5MotorConfig config = M5MotorConfig();
   final log = <String>[];
 
+  /// השגיאה האחרונה שהבקר החזיר (למשל מודול חסר בקושחה).
+  String? lastError;
+
   /// נקרא כשהחיבור אבד — מנוע המחוות מחובר לכאן כדי לעצור.
   void Function()? onLinkLost;
 
@@ -189,7 +192,10 @@ class M5BleController extends RobotController {
       final r = M5Repl.result(_raw)!;
       _programRunning = false;
       _replReady = true;
-      if (!r.ok) _log('שגיאה בבקר: ${r.stderr.trim()}');
+      if (!r.ok) {
+        lastError = r.stderr.trim().split('\n').last;
+        _log('שגיאה בבקר: ${r.stderr.trim()}');
+      }
     }
   }
 

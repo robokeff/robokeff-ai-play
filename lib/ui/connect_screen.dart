@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -186,6 +187,19 @@ class _ConnectScreenState extends State<ConnectScreen> {
               child: const Text('עצירה!', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
             ),
             if (_result != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_result!, style: const TextStyle(fontSize: 16))),
+            if (app.m5.lastError != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text('שגיאה אחרונה מהבקר: ${app.m5.lastError}', style: const TextStyle(fontSize: 14, color: Color(0xFFFF8A95))),
+              ),
+            TextButton.icon(
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: app.m5.log.join('\n')));
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('היומן הועתק — אפשר להדביק בוואטסאפ')));
+              },
+              icon: const Icon(Icons.copy),
+              label: const Text('העתקת יומן הבקר'),
+            ),
             const SizedBox(height: 10),
             ExpansionTile(
               title: const Text('יומן בקר'),

@@ -126,15 +126,24 @@ class M5MotorConfig {
   static const maxSpeed = 60;
   Duration pulse;
 
-  M5MotorConfig({this.leftPort = 1, this.invertLeft = false, this.invertRight = false, this.speed = 30, this.pulse = const Duration(milliseconds: 1200)});
+  M5MotorConfig({this.leftPort = 1, this.invertLeft = false, this.invertRight = false, this.speed = 40, this.pulse = const Duration(milliseconds: 1200)});
+
+  /// מתחת למהירות הזו המנועים לרוב לא מצליחים להזיז את הרובוט.
+  static const minEffective = 20;
 
   int get rightPort => leftPort == 1 ? 2 : 1;
 
   /// גלגל שמאל/ימין (-1..1) → מהירויות M1, M2 (שלמים, מוגבלים).
   (int, int) toPorts(double left, double right) {
     final s = speed.clamp(0, maxSpeed);
-    var l = (left.clamp(-1, 1) * s).round();
-    var r = (right.clamp(-1, 1) * s).round();
+    int lift(double v) {
+      final x = (v.clamp(-1, 1) * s).round();
+      if (x == 0) return 0;
+      return x.abs() < minEffective ? x.sign * minEffective : x; // לא שולחים מהירות חלשה מדי
+    }
+
+    var l = lift(left);
+    var r = lift(right);
     if (invertLeft) l = -l;
     if (invertRight) r = -r;
     return leftPort == 1 ? (l, r) : (r, l);
@@ -145,6 +154,6 @@ class M5MotorConfig {
         leftPort: j['leftPort'] as int? ?? 1,
         invertLeft: j['invertLeft'] as bool? ?? false,
         invertRight: j['invertRight'] as bool? ?? false,
-        speed: j['speed'] as int? ?? 30,
+        speed: j['speed'] as int? ?? 40,
       );
 }

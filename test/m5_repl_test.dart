@@ -74,7 +74,15 @@ void main() {
     c.invertLeft = true;
     expect(c.toPorts(1, 1), (-30, 30));
     c.leftPort = 2;
-    expect(c.toPorts(1, 0.5), (15, -30));
+    expect(c.toPorts(1, 0.5), (20, -30)); // 15 עולה למינימום 20
+  });
+
+  test('לא שולחים מהירות חלשה מדי', () {
+    final c = M5MotorConfig(speed: 40);
+    expect(c.toPorts(0.3, 0.3), (20, 20)); // 12 עולה ל-20
+    expect(c.toPorts(-0.1, 0), (-20, 0));
+    expect(c.toPorts(1, 1), (40, 40));
+    expect(M5MotorConfig().speed, 40);
   });
 
   test('צבעי LED', () {
