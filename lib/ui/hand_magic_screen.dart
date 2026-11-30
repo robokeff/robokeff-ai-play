@@ -106,6 +106,8 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     WidgetsBinding.instance.addObserver(this);
     engine = GestureEngine(mapping: _rules.toMapping(), onCommand: _onCommand, stableFrames: 6);
     app.m5.onLinkLost = () => engine.forceStop(DateTime.now());
+    tracker.preferBack = app.followBack && widget.mode == CameraMode.ball;
+    tracker.targetHue = _followHue;
     if (!widget.startJoystick) _startCamera();
     WidgetsBinding.instance.addPostFrameCallback((_) => _warmDriver());
     _loop = Timer.periodic(const Duration(milliseconds: 33), (_) => _tick());
@@ -144,6 +146,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
           return;
         }
         _ball = _mode == CameraMode.ball ? r.ball : null;
+        if (_ball != null) _ballSeenAt = DateTime.now();
         _faceBox = (_mode == CameraMode.face || _mode == CameraMode.expressions) ? r.faceBox : null;
         if (_mode == CameraMode.color && r.shownColor != null) _paintRobot(r.shownColor!);
         _seenColor = _mode == CameraMode.color
@@ -172,6 +175,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
         if (r.card != null) _lastCardCode = r.card!.code;
         _gesture = hasCustom ? Gesture.none : r.gesture;
         if (_programRunning) return; // תוכנית רצה — לא מערבבים
+        if (_mode == CameraMode.ball && _follow) return; // במעקב: ההיגוי הרציף שולט (לא המחוות)
         _feed(_gesture);
       });
       if (mounted) setState(() {});
@@ -237,6 +241,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     engine.tick(now);
     _joyTick();
     _nonStopTick();
+    _followTick();
     _exprTick();
     if (_figure) {
       final e = human.step(dt);
@@ -536,6 +541,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
   }
 
   void _setMode(CameraMode m) {
+    if (m != CameraMode.ball && _follow) _setFollow(false);
     _programToken++;
     _programRunning = false;
     engine.forceStop(DateTime.now());
@@ -645,6 +651,154 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
       ),
     );
   }
+
+  // ================= מעקב אחרי כדור / קובייה בצבע =================
+  bool _follow = false;
+  DateTime _ballSeenAt = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _followSent = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _followStopped = true;
+  late String _followColor = app.followColor;
+
+  double? get _followHue => _followColor == 'custom' ? app.followCustomHue : followColors[_followColor]?.$2;
+
+  void _applyFollowColor() => tracker.targetHue = _followHue;
+
+  Future<void> _setFollow(bool on) async {
+    setState(() => _follow = on);
+    engine.forceStop(DateTime.now());
+    if (on) {
+      _applyFollowColor();
+      if (app.m5.isConnected) app.m5.ensureDriver().catchError((_) => false); // שלט מהיר = תגובה מהירה
+    } else {
+      robot.stop();
+      if (_m5) app.m5.fastStop().catchError((_) {});
+    }
+  }
+
+  void _followTick() {
+    if (!_follow || _mode != CameraMode.ball || _emergency) return;
+    final now = DateTime.now();
+    final b = _ball;
+    final seen = b != null && now.difference(_ballSeenAt) < const Duration(milliseconds: 700);
+    if (!seen) {
+      if (!_followStopped) {
+        _followStopped = true;
+        robot.stop();
+        if (_m5) app.m5.fastStop().catchError((_) {});
+      }
+      return;
+    }
+    // מה שרואים על המסך: במצלמה קדמית התמונה משוקפת
+    final cx = tracker.frontCamera ? 1 - b.cx : b.cx;
+    final (l, r) = followDrive(cx, b.area, targetArea: app.followDistance);
+    // רובוט במסך
+    if ((l - r).abs() > 0.3) {
+      robot.turn(((l - r) / 2).clamp(-1, 1).toDouble(), maxDuration: const Duration(milliseconds: 300));
+    } else if ((l + r).abs() > 0.05) {
+      robot.drive(((l + r) / 2).clamp(-1, 1).toDouble(), maxDuration: const Duration(milliseconds: 300));
+    }
+    // רובוט אמיתי
+    if (_m5 && app.m5.isConnected) {
+      final gap = Duration(milliseconds: app.m5.fastMode ? 120 : 450);
+      if (now.difference(_followSent) < gap) return;
+      _followSent = now;
+      _followStopped = false;
+      if (l.abs() < 0.05 && r.abs() < 0.05) {
+        app.m5.fastStop().catchError((_) {});
+      } else {
+        app.m5.fastTank(l, r).catchError((Object e) {
+          if (mounted && e is PendingHardwareVerification) setState(() => _m5Note = 'הבקר מחובר, אבל "הרובוט האמיתי זז" כבוי.');
+        });
+      }
+    } else {
+      _followStopped = false;
+    }
+  }
+
+  Widget _followPanel() {
+    final colors = [...followColors.entries.map((e) => (e.key, e.value.$1, e.value.$3)), if (app.followCustomHue != null) ('custom', 'שלי', _hueArgb(app.followCustomHue!))];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(color: RK.navy, borderRadius: BorderRadius.circular(16)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            const Expanded(child: Text('🎯 מעקב אחרי כדור או קובייה', style: TextStyle(fontWeight: FontWeight.w800))),
+            Switch(value: _follow, onChanged: _setFollow),
+          ]),
+          SizedBox(
+            height: 40,
+            child: ListView(scrollDirection: Axis.horizontal, children: [
+              for (final c in colors)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 6),
+                  child: ChoiceChip(
+                    avatar: CircleAvatar(backgroundColor: Color(c.$3), radius: 9),
+                    label: Text(c.$2),
+                    selected: _followColor == c.$1,
+                    onSelected: (_) async {
+                      setState(() => _followColor = c.$1);
+                      await app.setFollow(color: c.$1);
+                      _applyFollowColor();
+                    },
+                  ),
+                ),
+              ActionChip(
+                avatar: const Icon(Icons.colorize, size: 18),
+                label: const Text('תפוס צבע'),
+                onPressed: () async {
+                  final h = tracker.centerHue;
+                  if (h == null) {
+                    _toast2('שימו את הכדור במרכז המצלמה');
+                    return;
+                  }
+                  await app.setFollow(color: 'custom', hue: h);
+                  setState(() => _followColor = 'custom');
+                  _applyFollowColor();
+                  _toast2('🎯 נתפס הצבע!');
+                },
+              ),
+            ]),
+          ),
+          Row(children: [
+            Text('לעצור:', style: TextStyle(color: RK.muted, fontSize: 13)),
+            Expanded(
+              child: Slider(
+                min: 0.03,
+                max: 0.25,
+                value: app.followDistance.clamp(0.03, 0.25).toDouble(),
+                label: app.followDistance < 0.06 ? 'רחוק' : (app.followDistance < 0.14 ? 'בינוני' : 'קרוב'),
+                divisions: 11,
+                onChanged: (v) async {
+                  await app.setFollow(dist: v);
+                  setState(() {});
+                },
+              ),
+            ),
+            Text(app.followDistance < 0.06 ? 'רחוק' : (app.followDistance < 0.14 ? 'בינוני' : 'קרוב'), style: const TextStyle(fontSize: 13)),
+          ]),
+          Row(children: [
+            Expanded(child: Text('מצלמה אחורית (הטלפון על הרובוט)', style: TextStyle(color: RK.muted, fontSize: 13))),
+            Switch(
+              value: tracker.preferBack,
+              onChanged: (v) async {
+                tracker.preferBack = v;
+                await app.setFollow(back: v);
+                setState(() {});
+                try {
+                  await tracker.restart();
+                } catch (_) {}
+                if (mounted) setState(() {});
+              },
+            ),
+          ]),
+        ]),
+      ),
+    );
+  }
+
+  static int _hueArgb(double h) => HSVColor.fromAHSV(1, h % 360, 0.85, 0.95).toColor().toARGB32();
 
   // ================= נסיעה בלי הגבלה =================
   RobotCommand? _nonStop; // קדימה/אחורה עד שמגיעה עצירה
@@ -1218,6 +1372,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
               ),
             ]),
           ),
+          if (_mode == CameraMode.ball) _followPanel(),
           if (_mode == CameraMode.cards)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
@@ -1472,7 +1627,7 @@ class _HandPainter extends CustomPainter {
     final b = ball;
     if (b == null) return;
     final x = (mirrored ? 1 - b.cx : b.cx) * size.width;
-    final p = Offset(x, size.height * 0.5);
+    final p = Offset(x, b.cy.clamp(0.0, 1.0) * size.height);
     final r = (math.sqrt(b.area.clamp(0.0005, 0.5)) * size.shortestSide * 0.7).clamp(16.0, size.shortestSide * 0.45).toDouble();
     final c = Color(b.argb);
     final pulse = 1 + 0.12 * math.sin(phase * 8);

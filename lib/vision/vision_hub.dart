@@ -66,10 +66,23 @@ class VisionHub {
   DateTime _lastCardAt = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _last = DateTime.fromMillisecondsSinceEpoch(0);
 
+  /// מעקב צבע: הגוון שמחפשים (null = הצבע הבולט ביותר).
+  double? targetHue;
+  /// הגוון שבמרכז התמונה עכשיו — ל"תפוס צבע".
+  double? centerHue;
+  /// מצלמה אחורית (כשהטלפון מונח על הרובוט ומסתכל קדימה).
+  bool preferBack = false;
+
+  Future<void> restart() async {
+    await stop();
+    await start();
+  }
+
   Future<void> start() async {
     final cams = await availableCameras();
     if (cams.isEmpty) throw Exception('לא נמצאה מצלמה');
-    final cam = cams.firstWhere((c) => c.lensDirection == CameraLensDirection.front, orElse: () => cams.first);
+    final want = preferBack ? CameraLensDirection.back : CameraLensDirection.front;
+    final cam = cams.firstWhere((c) => c.lensDirection == want, orElse: () => cams.first);
     frontCamera = cam.lensDirection == CameraLensDirection.front;
     final c = CameraController(cam, ResolutionPreset.high, enableAudio: false, imageFormatGroup: ImageFormatGroup.yuv420);
     await c.initialize();
@@ -124,9 +137,19 @@ class VisionHub {
               shownColor: vivid ? (0xFF000000 | (r << 16) | (g << 8) | b) : null,
               extraColor: extra));
         case CameraMode.ball:
-          final ball = findColoredBall(_yuv(image));
+          final yuv = _yuv(image);
+          final (cr, cg, cb) = centerColor(yuv);
+          final (ch, cs, cv) = rgbToHsv(cr, cg, cb);
+          centerHue = cs > 0.35 && cv > 0.2 ? ch : null;
+          final raw = findColorBlob(yuv, hue: targetHue);
+          // מסובבים את המרכז לכיוון המסך (התמונה מהחיישן מסובבת ב-90°)
+          BallInfo? ball;
+          if (raw != null) {
+            final up = uprightLandmarks([Pt(raw.cx, raw.cy)], c.description.sensorOrientation).single;
+            ball = BallInfo(up.x, raw.area, raw.r, raw.g, raw.b, cy: up.y);
+          }
           _out.add(VisionResult(ballToGesture(ball == null ? null : (ball.cx, ball.area), mirrored: frontCamera),
-              detail: ball == null ? 'לא רואים כדור' : 'כדור!', ball: ball));
+              detail: ball == null ? 'לא רואים את הכדור/הקובייה' : 'רואים! גודל ${(ball.area * 100).round()}%', ball: ball));
         case CameraMode.face:
         case CameraMode.expressions:
           _busy = true;

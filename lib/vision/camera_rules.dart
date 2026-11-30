@@ -108,7 +108,8 @@ class YuvFrame {
 class BallInfo {
   final double cx, area;
   final int r, g, b;
-  const BallInfo(this.cx, this.area, this.r, this.g, this.b);
+  final double cy; // 0..1 (למטה = 1)
+  const BallInfo(this.cx, this.area, this.r, this.g, this.b, {this.cy = 0.5});
   int get argb => 0xFF000000 | (r << 16) | (g << 8) | b;
 }
 
@@ -140,6 +141,70 @@ BallInfo? findColoredBall(YuvFrame f, {int step = 8}) {
   }
   final n = px.length;
   return BallInfo(sx / n / f.width, n / total, sr ~/ n, sg ~/ n, sb ~/ n);
+}
+
+/// צבעים למעקב: גוון (0–360). null = הצבע הבולט ביותר בתמונה.
+const followColors = <String, (String, double?, int)>{
+  'auto': ('הכי בולט', null, 0xFF9CA3AF),
+  'red': ('אדום', 0, 0xFFEF4444),
+  'orange': ('כתום', 28, 0xFFF97316),
+  'yellow': ('צהוב', 55, 0xFFEAB308),
+  'green': ('ירוק', 125, 0xFF22C55E),
+  'cyan': ('תכלת', 185, 0xFF06B6D4),
+  'blue': ('כחול', 222, 0xFF3B82F6),
+  'purple': ('סגול', 272, 0xFF8B5CF6),
+  'pink': ('ורוד', 322, 0xFFEC4899),
+};
+
+double hueDistance(double a, double b) {
+  final d = (a - b).abs() % 360;
+  return d > 180 ? 360 - d : d;
+}
+
+/// מוצא כתם בצבע מסוים (גוון ±[tolerance]) — כדור או קובייה. מחזיר מרכז (x,y), גודל וצבע ממוצע.
+/// כשאין [hue] — הצבע הבולט ביותר (כמו findColoredBall). הקואורדינטות לפי תמונת החיישן.
+BallInfo? findColorBlob(YuvFrame f, {double? hue, double tolerance = 20, int step = 8}) {
+  if (hue == null) {
+    final b = findColoredBall(f, step: step);
+    if (b == null) return null;
+    // מרכז אנכי לפי אותו גוון
+    final h0 = rgbToHsv(b.r, b.g, b.b).$1;
+    return findColorBlob(f, hue: h0, tolerance: 25, step: step);
+  }
+  var total = 0, n = 0;
+  var sx = 0.0, sy = 0.0;
+  var sr = 0, sg = 0, sb = 0;
+  for (var yy = 0; yy < f.height; yy += step) {
+    for (var x = 0; x < f.width; x += step) {
+      total++;
+      final (r, g, b) = f.rgbAt(x, yy);
+      final (h, s, v) = rgbToHsv(r, g, b);
+      if (s > 0.42 && v > 0.22 && hueDistance(h, hue) <= tolerance) {
+        n++;
+        sx += x;
+        sy += yy;
+        sr += r;
+        sg += g;
+        sb += b;
+      }
+    }
+  }
+  if (total == 0 || n / total < 0.006) return null;
+  return BallInfo(sx / n / f.width, n / total, sr ~/ n, sg ~/ n, sb ~/ n, cy: sy / n / f.height);
+}
+
+/// מעקב: מהיר לגלגל שמאל/ימין (-1..1). הכדור בצד → פונים אליו; קטן → מתקרבים; גדול מאוד → נסוגים מעט.
+/// [cx] כפי שרואים על המסך (0 שמאל, 1 ימין). [targetArea] = הגודל שבו עוצרים.
+(double, double) followDrive(double cx, double area, {double targetArea = 0.08}) {
+  final turn = ((cx - 0.5) * 2.2).clamp(-0.8, 0.8).toDouble();
+  var fwd = ((targetArea - area) / targetArea).clamp(-0.5, 1.0).toDouble();
+  if ((area - targetArea).abs() < targetArea * 0.25) fwd = 0; // קרוב מספיק — עומדים
+  if (turn.abs() > 0.45) fwd *= 0.4; // פנייה חדה — קודם מסתובבים
+  var l = fwd + turn, r = fwd - turn;
+  final m = math.max(1.0, math.max(l.abs(), r.abs()));
+  l /= m;
+  r /= m;
+  return (l, r);
 }
 
 /// תאימות לאחור: מרכז וגודל בלבד.

@@ -214,6 +214,18 @@ class AppState extends ChangeNotifier {
     return pins.prefs.setString('fingers_v1', jsonEncode(j));
   }
 
+  // ---------- מעקב אחרי כדור/קובייה ----------
+  String get followColor => pins.prefs.getString('follow_color_v1') ?? 'auto';
+  double? get followCustomHue => pins.prefs.getDouble('follow_hue_v1');
+  bool get followBack => pins.prefs.getBool('follow_back_v1') ?? false;
+  double get followDistance => pins.prefs.getDouble('follow_dist_v1') ?? 0.08;
+  Future<void> setFollow({String? color, double? hue, bool? back, double? dist}) async {
+    if (color != null) await pins.prefs.setString('follow_color_v1', color);
+    if (hue != null) await pins.prefs.setDouble('follow_hue_v1', hue);
+    if (back != null) await pins.prefs.setBool('follow_back_v1', back);
+    if (dist != null) await pins.prefs.setDouble('follow_dist_v1', dist);
+  }
+
   /// סוג סוללת הרובוט (לחישוב אחוזים).
   String get batteryType => pins.prefs.getString('battery_type_v1') ?? 'li2s';
   Future<void> setBatteryType(String t) => pins.prefs.setString('battery_type_v1', t);

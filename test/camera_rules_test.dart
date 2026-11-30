@@ -75,6 +75,48 @@ void main() {
     test('צבע ARGB אטום', () => expect(const BallInfo(0.5, 0.1, 255, 0, 0).argb, 0xFFFF0000));
   });
 
+  group('מעקב אחרי צבע מסוים', () {
+    /// שני כתמים: אדום משמאל וכחול מימין
+    YuvFrame two() {
+      final f = solid(80, 60, gray, spot: red, spotX: 0.2, spotR: 0.12);
+      final g = solid(80, 60, gray, spot: blue, spotX: 0.8, spotR: 0.12);
+      for (var i = 0; i < f.y.length; i++) {
+        if (g.y[i] != gray.$1) f.y[i] = g.y[i];
+      }
+      for (var i = 0; i < f.u.length; i++) {
+        if (g.u[i] != gray.$2) {
+          f.u[i] = g.u[i];
+          f.v[i] = g.v[i];
+        }
+      }
+      return f;
+    }
+
+    test('מוצא רק את הצבע שבחרו', () {
+      final f = two();
+      final bRed = findColorBlob(f, hue: followColors['red']!.$2)!;
+      final bBlue = findColorBlob(f, hue: followColors['blue']!.$2)!;
+      expect(bRed.cx, lessThan(0.35));
+      expect(bBlue.cx, greaterThan(0.65));
+      expect(bRed.cy, closeTo(0.5, 0.1));
+      expect(findColorBlob(f, hue: followColors['green']!.$2), isNull);
+    });
+
+    test('היגוי: כדור מימין → פונים ימינה; קטן → מתקרבים; בגודל היעד → עומדים', () {
+      final (l, r) = followDrive(0.9, 0.08);
+      expect(l, greaterThan(r)); // ימינה
+      final (l2, r2) = followDrive(0.5, 0.02);
+      expect(l2, greaterThan(0.5));
+      expect(r2, greaterThan(0.5)); // קדימה
+      final (l3, r3) = followDrive(0.5, 0.08);
+      expect((l3, r3), (0.0, 0.0)); // עומדים
+      final (l4, r4) = followDrive(0.5, 0.2);
+      expect(l4, lessThan(0)); // קרוב מדי — נסוגים
+      expect(r4, lessThan(0));
+    });
+
+  });
+
   group('פנים והבעות', () {
     test('ראש ישר = לא זז', () => expect(classifyFace(roll: 0, pitch: 0, mirrored: false), Gesture.none));
     test('מבט למעלה = קדימה', () => expect(classifyFace(roll: 0, pitch: 20, mirrored: false), Gesture.openHand));
