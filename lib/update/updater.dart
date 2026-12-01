@@ -1,3 +1,4 @@
+import 'dart:io' show Platform;
 import 'dart:convert';
 import 'dart:ffi' show Abi;
 
@@ -37,6 +38,7 @@ class Updater {
   }
 
   static Future<UpdateInfo?> check() async {
+    if (!Platform.isAndroid) return null; // אייפון מתעדכן דרך TestFlight / App Store
     try {
       final info = await PackageInfo.fromPlatform();
       // ב-split-per-abi אנדרואיד מוסיף 1000/2000 למספר הבנייה — משווים רק את המספר עצמו

@@ -27,6 +27,9 @@ dependencies:
   google_mlkit_face_detection: '>=0.15.0 <2.0.0'
   google_mlkit_pose_detection: '>=0.16.0 <2.0.0'
   google_mlkit_barcode_scanning: '>=0.14.0 <2.0.0'
+  # זיהוי יד באייפון (Apple Vision) — hand_landmarker עובד רק באנדרואיד
+  vision_hand:
+    path: packages/vision_hand
 
 dev_dependencies:
   flutter_test:

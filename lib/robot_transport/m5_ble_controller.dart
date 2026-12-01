@@ -1,3 +1,4 @@
+import 'dart:io' show Platform;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -115,9 +116,11 @@ class M5BleController extends RobotController {
   Future<void> ensureBluetoothOn() async {
     // כבר דלוק — ממשיכים מיד (בלי הרשאות שוב ובלי לבקש להדליק)
     if (FlutterBluePlus.adapterStateNow == BluetoothAdapterState.on) return;
-    final need = [Permission.bluetoothScan, Permission.bluetoothConnect, Permission.locationWhenInUse];
-    final granted = await Future.wait(need.map((p) => p.isGranted));
-    if (granted.contains(false)) await need.request();
+    if (!Platform.isIOS) {
+      final need = [Permission.bluetoothScan, Permission.bluetoothConnect, Permission.locationWhenInUse];
+      final granted = await Future.wait(need.map((p) => p.isGranted));
+      if (granted.contains(false)) await need.request();
+    }
     Future<BluetoothAdapterState> settled(Duration t) => FlutterBluePlus.adapterState
         .where((s) => s != BluetoothAdapterState.unknown && s != BluetoothAdapterState.turningOn)
         .first
@@ -129,6 +132,9 @@ class M5BleController extends RobotController {
       throw Exception('אין הרשאת Bluetooth. אשרו "מכשירים בקרבת מקום" בהגדרות האפליקציה.');
     }
     // רק אם הוא באמת כבוי — מבקשים מהמערכת להדליק (ולא נתקעים: מוגבל בזמן)
+    if (st == BluetoothAdapterState.off && Platform.isIOS) {
+      throw Exception('ה-Bluetooth כבוי. מדליקים אותו במרכז הבקרה ומנסים שוב.');
+    }
     if (st == BluetoothAdapterState.off) {
       try {
         await FlutterBluePlus.turnOn(timeout: 8).timeout(const Duration(seconds: 9));
@@ -208,7 +214,7 @@ class M5BleController extends RobotController {
           await d.disconnect(); // משחרר חיבור תקוע לפני ניסיון נוסף
         } catch (_) {}
         // שגיאת 133/147 באנדרואיד: מנקים את זיכרון החיבור של הטלפון לבקר
-        if ('$e'.contains('133') || '$e'.contains('147')) {
+        if (!Platform.isIOS && ('$e'.contains('133') || '$e'.contains('147'))) {
           try {
             await d.clearGattCache();
           } catch (_) {}

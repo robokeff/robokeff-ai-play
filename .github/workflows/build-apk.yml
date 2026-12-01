@@ -128,3 +128,37 @@ jobs:
             screen.png
       - name: Fail if the app died
         run: grep -q APP_ALIVE result.txt
+
+  ios:
+    # בנייה לאייפון — בודקת שהקוד מתקמפל ל-iOS (בלי חתימה; העלאה ל-TestFlight תתווסף עם מפתחות Apple)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Create iOS platform files
+        run: |
+          flutter create --platforms=ios --org il.co.robokeff --project-name robokeff_ai_play .
+          rm -f test/widget_test.dart
+          python3 tool/patch_ios.py .
+
+      - run: flutter pub get
+
+      - name: Build iOS (unsigned)
+        run: flutter build ios --release --no-codesign --build-number=${{ github.run_number }} --build-name=0.1.${{ github.run_number }}
+
+      - name: Package
+        run: |
+          cd build/ios/iphoneos
+          zip -qr ../../../Aikeff-ios-unsigned.zip Runner.app
+          ls -la ../../../Aikeff-ios-unsigned.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aikeff-ios-unsigned
+          path: Aikeff-ios-unsigned.zip
+          retention-days: 7

@@ -1,3 +1,4 @@
+import 'dart:io' show Platform;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -122,6 +123,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   Future<bool> _permissions() async {
+    // אייפון: אין הרשאות סריקה/מיקום — המערכת שואלת על Bluetooth בעצמה בחיבור הראשון
+    if (Platform.isIOS) return true;
     final r = await [Permission.bluetoothScan, Permission.bluetoothConnect, Permission.locationWhenInUse].request();
     final ok = (r[Permission.bluetoothScan]?.isGranted ?? false) && (r[Permission.bluetoothConnect]?.isGranted ?? false);
     // באנדרואיד ישן (11 ומטה) מספיקה הרשאת מיקום

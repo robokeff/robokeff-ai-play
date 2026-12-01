@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:typed_data';
 import 'dart:ui' show Rect, Size;
 
@@ -8,6 +9,7 @@ import 'package:google_mlkit_barcode_scanning/google_mlkit_barcode_scanning.dart
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:google_mlkit_pose_detection/google_mlkit_pose_detection.dart';
 import 'package:hand_landmarker/hand_landmarker.dart';
+import 'package:vision_hand/vision_hand.dart';
 
 import '../gesture_rules/gesture.dart';
 import 'camera_rules.dart';
@@ -84,7 +86,9 @@ class VisionHub {
     final want = preferBack ? CameraLensDirection.back : CameraLensDirection.front;
     final cam = cams.firstWhere((c) => c.lensDirection == want, orElse: () => cams.first);
     frontCamera = cam.lensDirection == CameraLensDirection.front;
-    final c = CameraController(cam, ResolutionPreset.high, enableAudio: false, imageFormatGroup: ImageFormatGroup.yuv420);
+    // אייפון: BGRA ורזולוציה בינונית (זיהוי היד של אפל וההמרה לצבעים מהירים יותר)
+    final c = CameraController(cam, Platform.isIOS ? ResolutionPreset.medium : ResolutionPreset.high,
+        enableAudio: false, imageFormatGroup: Platform.isIOS ? ImageFormatGroup.bgra8888 : ImageFormatGroup.yuv420);
     await c.initialize();
     // פוקוס וחשיפה אוטומטיים — תמונה חדה לברקודים ולפנים
     try {
@@ -97,18 +101,24 @@ class VisionHub {
     } catch (_) {}
     controller = c;
 
-    _hand = HandLandmarkerPlugin.create(numHands: 1, minHandDetectionConfidence: 0.6, delegate: HandLandmarkerDelegate.cpu);
-    _handSub = _hand!.landmarkStream.listen((list) {
-      if (mode != CameraMode.hand) return;
-      final raw = list.isEmpty ? null : list.first.landmarks.map((l) => Pt(l.x, l.y)).toList();
-      // מסובבים לכיוון המסך — אחרת הציור (וימינה/שמאלה) מסובבים ב-90°
-      final lm = raw == null ? null : uprightLandmarks(raw, c.description.sensorOrientation);
-      final finger = classifyFingers(lm);
-      final g = finger != null ? Gesture.none : HandClassifier(mirrored: frontCamera).classify(lm);
-      _out.add(VisionResult(g, hand: lm, finger: finger, detail: lm == null ? 'לא רואים יד' : (finger != null ? '${fingerEmoji[finger]} ${fingerNames[finger]}' : '')));
-    });
+    if (!Platform.isIOS) {
+      _hand = HandLandmarkerPlugin.create(numHands: 1, minHandDetectionConfidence: 0.6, delegate: HandLandmarkerDelegate.cpu);
+      _handSub = _hand!.landmarkStream.listen((list) {
+        if (mode != CameraMode.hand) return;
+        _emitHand(list.isEmpty ? null : list.first.landmarks.map((l) => Pt(l.x, l.y)).toList(), c);
+      });
+    }
 
     await c.startImageStream(_onFrame);
+  }
+
+  /// נקודות היד (בכיוון החיישן) → מסובבים למסך, מזהים אצבע/תנועה ושולחים.
+  void _emitHand(List<Pt>? raw, CameraController c) {
+    // מסובבים לכיוון המסך — אחרת הציור (וימינה/שמאלה) מסובבים ב-90°
+    final lm = raw == null ? null : uprightLandmarks(raw, c.description.sensorOrientation);
+    final finger = classifyFingers(lm);
+    final g = finger != null ? Gesture.none : HandClassifier(mirrored: frontCamera).classify(lm);
+    _out.add(VisionResult(g, hand: lm, finger: finger, detail: lm == null ? 'לא רואים יד' : (finger != null ? '${fingerEmoji[finger]} ${fingerNames[finger]}' : '')));
   }
 
   void setMode(CameraMode m) {
@@ -125,7 +135,14 @@ class VisionHub {
     try {
       switch (mode) {
         case CameraMode.hand:
-          _hand?.processFrame(image, c.description.sensorOrientation);
+          if (Platform.isIOS) {
+            _busy = true;
+            final p = image.planes.first;
+            final pts = await VisionHand.detect(p.bytes, image.width, image.height, p.bytesPerRow);
+            if (mode == CameraMode.hand) _emitHand(pts?.map((e) => Pt(e.$1, e.$2)).toList(), c);
+          } else {
+            _hand?.processFrame(image, c.description.sensorOrientation);
+          }
         case CameraMode.color:
           final (r, g, b) = centerColor(_yuv(image));
           final col = classifyColor(r, g, b);
@@ -292,6 +309,10 @@ class VisionHub {
       };
 
   static YuvFrame _yuv(CameraImage i) {
+    if (i.format.group == ImageFormatGroup.bgra8888) {
+      final p = i.planes.first;
+      return YuvFrame.fromBgra(p.bytes, i.width, i.height, p.bytesPerRow);
+    }
     final y = i.planes[0], u = i.planes[1], v = i.planes[2];
     return YuvFrame(i.width, i.height, y.bytes, u.bytes, v.bytes,
         yRow: y.bytesPerRow, uvRow: u.bytesPerRow, uvPixel: u.bytesPerPixel ?? 1);
@@ -321,6 +342,14 @@ class VisionHub {
 
   static InputImage _input(CameraImage i, CameraController c) {
     final rotation = InputImageRotationValue.fromRawValue(c.description.sensorOrientation) ?? InputImageRotation.rotation0deg;
+    if (i.format.group == ImageFormatGroup.bgra8888) {
+      // אייפון: ML Kit מקבל BGRA ישירות
+      final p = i.planes.first;
+      return InputImage.fromBytes(
+        bytes: p.bytes,
+        metadata: InputImageMetadata(size: Size(i.width.toDouble(), i.height.toDouble()), rotation: rotation, format: InputImageFormat.bgra8888, bytesPerRow: p.bytesPerRow),
+      );
+    }
     return InputImage.fromBytes(
       bytes: toNv21(i),
       metadata: InputImageMetadata(size: Size(i.width.toDouble(), i.height.toDouble()), rotation: rotation, format: InputImageFormat.nv21, bytesPerRow: i.width),

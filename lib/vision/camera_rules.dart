@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:math' as math;
 
 import '../gesture_rules/gesture.dart';
@@ -79,6 +80,27 @@ class YuvFrame {
   final List<int> y, u, v;
   final int yRow, uvRow, uvPixel;
   const YuvFrame(this.width, this.height, this.y, this.u, this.v, {required this.yRow, required this.uvRow, required this.uvPixel});
+
+  /// באייפון המצלמה נותנת BGRA — ממירים ל-YUV (U/V בחצי רזולוציה) כדי שכל זיהוי הצבעים יעבוד אותו דבר.
+  factory YuvFrame.fromBgra(Uint8List b, int w, int h, int bytesPerRow) {
+    final y = Uint8List(w * h);
+    final cw = (w + 1) >> 1, ch = (h + 1) >> 1;
+    final u = Uint8List(cw * ch), v = Uint8List(cw * ch);
+    for (var r = 0; r < h; r++) {
+      final row = r * bytesPerRow;
+      for (var c = 0; c < w; c++) {
+        final i = row + c * 4;
+        final bb = b[i], gg = b[i + 1], rr = b[i + 2];
+        y[r * w + c] = ((77 * rr + 150 * gg + 29 * bb) >> 8).clamp(0, 255);
+        if ((r & 1) == 0 && (c & 1) == 0) {
+          final k = (r >> 1) * cw + (c >> 1);
+          u[k] = (((-43 * rr - 85 * gg + 128 * bb) >> 8) + 128).clamp(0, 255);
+          v[k] = (((128 * rr - 107 * gg - 21 * bb) >> 8) + 128).clamp(0, 255);
+        }
+      }
+    }
+    return YuvFrame(w, h, y, u, v, yRow: w, uvRow: cw, uvPixel: 1);
+  }
 
   (int, int, int) rgbAt(int x, int yy) {
     final yi = yy * yRow + x;
