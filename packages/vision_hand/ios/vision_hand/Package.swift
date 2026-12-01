@@ -4,7 +4,7 @@ import PackageDescription
 let package = Package(
     name: "vision_hand",
     platforms: [
-        .iOS("13.0")
+        .iOS("14.0")
     ],
     products: [
         .library(name: "vision-hand", targets: ["vision_hand"])
