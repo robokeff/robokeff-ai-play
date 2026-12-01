@@ -53,6 +53,27 @@ class _M5DriveSettingsState extends State<M5DriveSettings> {
           onChanged: _toggleMotion,
         ),
         M5SpeedSlider(onChanged: widget.onChanged),
+        StatefulBuilder(
+          builder: (context, set) {
+            final cfg = app.m5.config;
+            return ListTile(
+              leading: const Icon(Icons.rotate_right),
+              title: Text('מהירות פנייה: ${cfg.turnPower}'),
+              subtitle: Slider(
+                min: 30,
+                max: 100,
+                divisions: 14,
+                label: '${cfg.turnPower}',
+                value: cfg.turnPower.toDouble().clamp(30, 100),
+                onChanged: (v) => set(() => cfg.turnPower = v.round()),
+                onChangeEnd: (_) {
+                  app.saveM5();
+                  widget.onChanged?.call();
+                },
+              ),
+            );
+          },
+        ),
         // כיוונים — חלים על הכול: שלט, מחוות, קול, בלוקים ופניות במעלות
         SwitchListTile(
           title: const Text('קדימה ↔ אחורה הפוכים'),

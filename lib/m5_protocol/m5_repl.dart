@@ -260,12 +260,15 @@ class M5MotorConfig {
   /// תיקון תנופה בפנייה (מעלות גלגל): כמה הרובוט ממשיך להסתובב אחרי העצירה. נלמד לבד מכל פנייה.
   double turnLead = 6;
 
+  /// מהירות פנייה (נפרדת ממהירות הנסיעה): פנייה במקום, פנייה במעלות, שלט וג'ויסטיק.
+  int turnPower = 50;
+
   /// אחרי פנייה: [actual] כמה הגלגלים באמת הסתובבו מול [target]. מעדכן את התיקון בהדרגה.
   bool learnTurn(double actual, double target) {
     if (target < 20 || actual <= 0) return false;
     final over = actual - target;
-    if (over.abs() > target * 0.6) return false; // מדידה חריגה (נתקע / הרימו את הרובוט)
-    turnLead = (turnLead + over * 0.5).clamp(0, 60).toDouble();
+    if (over.abs() > target * 0.35) return false; // מדידה חריגה (נתקע / הרימו את הרובוט)
+    turnLead = (turnLead + (over * 0.5).clamp(-6, 6)).clamp(0, 30).toDouble();
     return true;
   }
 
@@ -300,8 +303,8 @@ class M5MotorConfig {
   (int, int) toPorts(double left, double right) => _ports(left, right, full: true);
 
   /// פנייה במקום צריכה יותר כוח מנסיעה ישרה (הגלגלים מחליקים) — לפחות [minTurn].
-  static const minTurn = 55;
-  int get turnSpeed => math.max(speed.clamp(0, maxSpeed).toInt(), minTurn);
+  static const minTurn = 30;
+  int get turnSpeed => turnPower.clamp(minTurn, maxSpeed).toInt();
 
   /// ג'ויסטיק: יחסי בדיוק לתנועת האגודל (בלי "קפיצה" למהירות מלאה).
   (int, int) toPortsRaw(double left, double right) => _ports(left, right, full: false);
@@ -312,7 +315,7 @@ class M5MotorConfig {
     // גלגלים בכיוונים מנוגדים = פנייה במקום → כוח מינימלי לפנייה
     final spin = left * right < 0;
     final s0 = s;
-    final sEff = spin ? math.max(s0, minTurn) : s0;
+    final sEff = spin ? turnSpeed : s0; // פנייה במקום — במהירות הפנייה שנבחרה
     int lift(double v) {
       // כל פקודה אמיתית (קדימה/אחורה/פנייה) מקבלת את המהירות המלאה שנבחרה בסרגל
       final f = !full ? v.clamp(-1, 1) : (v.abs() >= 0.5 ? v.sign : v.clamp(-1, 1) * 2);
@@ -329,7 +332,7 @@ class M5MotorConfig {
   }
 
   Map<String, dynamic> toJson() =>
-      {'swapTurns': swapTurns, 'leftPort': leftPort, 'invertLeft': invertLeft, 'invertRight': invertRight, 'speed': speed, 'wheelCm': wheelCm, 'trackCm': trackCm, 'turnCal': turnCal, 'turnLead': turnLead};
+      {'swapTurns': swapTurns, 'leftPort': leftPort, 'invertLeft': invertLeft, 'invertRight': invertRight, 'speed': speed, 'wheelCm': wheelCm, 'trackCm': trackCm, 'turnCal': turnCal, 'turnLead2': turnLead, 'turnPower': turnPower};
   static M5MotorConfig fromJson(Map<String, dynamic> j) {
     final c = M5MotorConfig(
         leftPort: j['leftPort'] as int? ?? 1,
@@ -341,7 +344,8 @@ class M5MotorConfig {
         turnCal: (j['turnCal'] as num?)?.toDouble() ?? 1.0,
       );
     c.swapTurns = j['swapTurns'] as bool? ?? false;
-    c.turnLead = (j['turnLead'] as num?)?.toDouble() ?? 6;
+    c.turnPower = (j['turnPower'] as int?) ?? 50;
+    c.turnLead = (j['turnLead2'] as num?)?.toDouble() ?? 6; // ערך ישן (turnLead) יכול היה ללמוד תנופה מגלגלים באוויר — מתחילים מחדש
     // מעבר מגרסה ישנה: "פניות הפוכות" החליף M1/M2 — וזה הפך גם את קדימה. עכשיו זו הגדרה נפרדת.
     if (!j.containsKey('swapTurns') && c.leftPort == 2) {
       c.leftPort = 1;
@@ -407,8 +411,8 @@ class M5Motion {
 ''';
 
   /// פנייה במקום: [v] = המהירות מהסרגל, [T] = מעלות גלגל ליעד, [L] = תיקון תנופה (נלמד).
-  /// שני הגלגלים מסונכרנים (הממוצע קובע, וההפרש מתוקן) — כך הרובוט מסתובב סביב המרכז ולא סביב גלגל אחד.
-  /// האטה הדרגתית ככל שמתקרבים, עצירה של שניהם יחד, ובסוף מדפיסים כמה באמת הסתובב (ללמידה).
+  /// שני הגלגלים מסונכרנים, האטה לקראת היעד (לא מתחת לכוח שמזיז את הרובוט), ואם הגלגלים נתקעים —
+  /// מוסיפים כוח. אחרי העצירה מודדים, ואם חסר או עבר — תיקון קטן (עד 3 פעמים) עד שמגיעים ליעד.
   static const turnHelper = '''def _rk_turn(a,b,v,T,L):
  g=getattr(motor,'GetMotorCode',None)
  motor.SetMotor(1,a*v);motor.SetMotor(2,b*v)
@@ -416,30 +420,49 @@ class M5Motion {
   try:rcu.SetWaitForTime(T/(v*7.2))
   finally:motor.SetMotorStop(1);motor.SetMotorStop(2)
   return
- s=[g(1),g(2)];c=[a*v,b*v];k=0;bl=[0,0];d=0;q=0;t=0
+ s=[g(1),g(2)];c=[a*v,b*v];k=0;bl=[0,0];d=0;q=0;p=0;M=30;f=-1
+ def P():
+  r=[abs(g(1)-s[0]),abs(g(2)-s[1])]
+  u=r[1] if bl[0] else r[0];y=r[0] if bl[1] else r[1]
+  return u,y,(u+y)/2
+ def Z():
+  motor.SetMotorStop(1);motor.SetMotorStop(2);rcu.SetWaitForTime(0.15)
  try:
   while 1:
-   r=[abs(g(1)-s[0]),abs(g(2)-s[1])];k+=1
+   k+=1
    if k==25:
-    bl=[r[0]<2,r[1]<2]
+    r=[abs(g(1)-s[0]),abs(g(2)-s[1])];bl=[r[0]<2,r[1]<2]
     if bl[0] and bl[1]:
      rcu.SetWaitForTime(max(0,T/(v*7.2)-0.25));break
-   u=r[1] if bl[0] else r[0];y=r[0] if bl[1] else r[1];t=(u+y)/2
+   u,y,t=P()
    z=T-L-t
    if z<=0:break
-   w=min(v,max(16,z*.8))
-   e=0 if bl[0] or bl[1] else max(-w*.5,min(w*.5,(u-y)*.6))
+   w=min(100,min(v,max(M,z*.8))+p)
+   e=0 if bl[0] or bl[1] else max(-w*.4,min(w*.4,(u-y)*.6))
    for i in(0,1):
-    x=(a if i==0 else b)*int(max(12,min(100,w-e if i==0 else w+e)))
+    x=(a if i==0 else b)*int(max(M,min(100,w-e if i==0 else w+e)))
     if x!=c[i]:motor.SetMotor(i+1,x);c[i]=x
    if t>q+0.5:d=0;q=t
    else:d+=1
-   if k>25 and d>150:raise RuntimeError('ENCODER_STALLED')
+   if k>25 and d>30:
+    p+=10;d=0
+    if p>70:raise RuntimeError('ENCODER_STALLED')
    rcu.SetWaitForTime(0.01)
+  Z()
+  if not(bl[0] and bl[1]):
+   f=P()[2]
+   for j in range(3):
+    t=P()[2];z=T-t
+    if abs(z)<=4:break
+    h=1 if z>0 else -1;n=0
+    motor.SetMotor(1,a*h*(M+p));motor.SetMotor(2,b*h*(M+p))
+    while n<300:
+     t=P()[2];n+=1
+     if(h>0 and t>=T-2)or(h<0 and t<=T+2):break
+     rcu.SetWaitForTime(0.01)
+    Z()
  finally:motor.SetMotorStop(1);motor.SetMotorStop(2)
- rcu.SetWaitForTime(0.2)
- r=[abs(g(1)-s[0]),abs(g(2)-s[1])]
- if not(bl[0] or bl[1]):print('RKT:%d:%d'%(int((r[0]+r[1])/2),int(T)))
+ if f>=0 and not(bl[0] or bl[1]):print('RKT:%d:%d'%(int(f),int(T)))
 ''';
 
   /// מנוע אחד (M1/M2) לפי מעלות — רק למנוע BE-3581 עם מקודד.
@@ -469,14 +492,14 @@ class M5Motion {
   static String _n(double v) => v.toStringAsFixed(1);
 
   /// פנייה במעלות — במהירות שבחרו בסרגל (ההאטה לקראת היעד והתיקון הנלמד שומרים על הדיוק).
-  static int turnSpeed(M5MotorConfig c) => c.speed.clamp(20, 100);
+  static int turnSpeed(M5MotorConfig c) => c.turnPower.clamp(30, 100);
   static int driveSpeed(M5MotorConfig c) => c.speed.clamp(30, 60);
 
   /// פנייה במקום: [deg] חיובי = ימינה, שלילי = שמאלה.
   static String turnCall(M5MotorConfig c, double deg) {
     final (sa, sb) = deg >= 0 ? c.signs(1, -1) : c.signs(-1, 1);
     final t = c.turnMotorDegrees(deg);
-    return '_rk_turn($sa, $sb, ${turnSpeed(c)}, ${_n(t)}, ${_n(c.turnLead.clamp(0, t * 0.4))})';
+    return '_rk_turn($sa, $sb, ${turnSpeed(c)}, ${_n(t)}, ${_n(c.turnLead.clamp(0, t * 0.25))})';
   }
 
   /// נסיעה ישרה מסונכרנת למרחק (ס״מ). שלילי = אחורה.
