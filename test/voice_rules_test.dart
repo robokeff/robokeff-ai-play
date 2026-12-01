@@ -59,7 +59,7 @@ void main() {
   test('ג\'ויסטיק: מהירות יחסית', () {
     final c = M5MotorConfig(speed: 100, invertRight: false);
     expect(c.toPortsRaw(0.5, 0.5), (50, 50));
-    expect(c.toPortsRaw(1, -1), (100, -100));
+    expect(c.toPortsRaw(1, -1), (50, -50)); // פנייה במקום — מהירות הפנייה מההגדרות
     expect(c.toPortsRaw(0.1, 0), (20, 0)); // מינימום
   });
 

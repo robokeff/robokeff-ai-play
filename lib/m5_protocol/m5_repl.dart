@@ -421,9 +421,9 @@ class M5Motion {
   finally:motor.SetMotorStop(1);motor.SetMotorStop(2)
   return
  s=[g(1),g(2)];c=[a*v,b*v];k=0;bl=[0,0];d=0;q=0;p=0;M=30;f=-1
+ def R():return[abs(g(1)-s[0]),abs(g(2)-s[1])]
  def P():
-  r=[abs(g(1)-s[0]),abs(g(2)-s[1])]
-  u=r[1] if bl[0] else r[0];y=r[0] if bl[1] else r[1]
+  r=R();u=r[1] if bl[0] else r[0];y=r[0] if bl[1] else r[1]
   return u,y,(u+y)/2
  def Z():
   motor.SetMotorStop(1);motor.SetMotorStop(2);rcu.SetWaitForTime(0.15)
@@ -431,7 +431,7 @@ class M5Motion {
   while 1:
    k+=1
    if k==25:
-    r=[abs(g(1)-s[0]),abs(g(2)-s[1])];bl=[r[0]<2,r[1]<2]
+    r=R();bl=[r[0]<2,r[1]<2]
     if bl[0] and bl[1]:
      rcu.SetWaitForTime(max(0,T/(v*7.2)-0.25));break
    u,y,t=P()
@@ -439,8 +439,7 @@ class M5Motion {
    if z<=0:break
    w=min(100,min(v,max(M,z*.8))+p)
    e=0 if bl[0] or bl[1] else max(-w*.4,min(w*.4,(u-y)*.6))
-   for i in(0,1):
-    x=(a if i==0 else b)*int(max(M,min(100,w-e if i==0 else w+e)))
+   for i,x in((0,a*int(max(M,min(100,w-e)))),(1,b*int(max(M,min(100,w+e))))):
     if x!=c[i]:motor.SetMotor(i+1,x);c[i]=x
    if t>q+0.5:d=0;q=t
    else:d+=1

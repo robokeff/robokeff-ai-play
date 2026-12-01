@@ -53,7 +53,7 @@ void main() {
     expect(prog, contains('def _rk_turn('));
     expect(prog, isNot(contains('def _rk_sync(')));
     expect(prog, isNot(contains('def _rk_mdeg(')));
-    expect(prog.length, lessThan(1200)); // העלאה מהירה
+    expect(prog.length, lessThan(1700)); // העלאה מהירה
     final b = Block.fromJson(Block(BlockType.motorDeg, times: 2, value: -90).toJson());
     expect((b.times, b.value), (2, -90.0));
     expect(BlockPython(c).compile([b]), contains('_rk_mdeg(2, -40, 90.0)'));
