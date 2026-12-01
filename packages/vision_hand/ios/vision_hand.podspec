@@ -6,7 +6,7 @@ Pod::Spec.new do |s|
   s.license          = { :type => 'MIT' }
   s.author           = { 'RoboKeff' => 'info@robokeff.co.il' }
   s.source           = { :path => '.' }
-  s.source_files     = 'Classes/**/*'
+  s.source_files     = 'vision_hand/Sources/vision_hand/**/*.swift'
   s.dependency 'Flutter'
   s.platform         = :ios, '14.0'
   s.swift_version    = '5.0'

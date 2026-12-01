@@ -36,53 +36,6 @@ p = pbx.read_text(encoding='utf-8')
 p = re.sub(r'IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;', 'IPHONEOS_DEPLOYMENT_TARGET = 15.5;', p)
 pbx.write_text(p, encoding='utf-8')
 
-# ---- Podfile ----
-(ios / 'Podfile').write_text('''platform :ios, '15.5'
-
-ENV['COCOAPODS_DISABLE_STATS'] = 'true'
-
-project 'Runner', {
-  'Debug' => :debug,
-  'Profile' => :release,
-  'Release' => :release,
-}
-
-def flutter_root
-  generated_xcode_build_settings_path = File.expand_path(File.join('..', 'Flutter', 'Generated.xcconfig'), __FILE__)
-  unless File.exist?(generated_xcode_build_settings_path)
-    raise "#{generated_xcode_build_settings_path} must exist. Run flutter pub get first"
-  end
-  File.foreach(generated_xcode_build_settings_path) do |line|
-    matches = line.match(/FLUTTER_ROOT\\=(.*)/)
-    return matches[1].strip if matches
-  end
-  raise "FLUTTER_ROOT not found in #{generated_xcode_build_settings_path}"
-end
-
-require File.expand_path(File.join('packages', 'flutter_tools', 'bin', 'podhelper'), flutter_root)
-
-flutter_ios_podfile_setup
-
-target 'Runner' do
-  use_frameworks!
-  flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
-  target 'RunnerTests' do
-    inherit! :search_paths
-  end
-end
-
-post_install do |installer|
-  installer.pods_project.targets.each do |target|
-    flutter_additional_ios_build_settings(target)
-    target.build_configurations.each do |config|
-      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.5'
-      defs = config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] || ['$(inherited)']
-      defs = [defs] if defs.is_a?(String)
-      # permission_handler: רק ההרשאות שהאפליקציה צריכה
-      defs += ['PERMISSION_CAMERA=1', 'PERMISSION_MICROPHONE=1', 'PERMISSION_SPEECH_RECOGNIZER=1', 'PERMISSION_BLUETOOTH=1']
-      config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] = defs
-    end
-  end
-end
-''', encoding='utf-8')
+# Podfile: לא צריך — כל התוספים (ML Kit, הרשאות, זיהוי היד) הם Swift Packages.
+# permission_handler קורא את ההרשאות מה-Info.plist (המפתחות למעלה).
 print('ios patched')
