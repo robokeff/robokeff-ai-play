@@ -2,7 +2,7 @@
 build/
 .flutter-plugins
 .flutter-plugins-dependencies
-android/
-ios/
+/android/
+/ios/
 *.jks
 key.properties

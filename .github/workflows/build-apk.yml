@@ -142,6 +142,8 @@ jobs:
 
       - name: Create iOS platform files
         run: |
+          # CocoaPods (לא Swift Package Manager): ההרשאות של permission_handler מוגדרות ב-Podfile
+          flutter config --no-enable-swift-package-manager
           flutter create --platforms=ios --org il.co.robokeff --project-name robokeff_ai_play .
           rm -f test/widget_test.dart
           python3 tool/patch_ios.py .
