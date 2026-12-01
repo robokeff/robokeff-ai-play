@@ -27,6 +27,8 @@ class AppState extends ChangeNotifier {
   GestureMapping mapping = GestureMapping.standard;
   final M5BleController m5 = M5BleController();
   Player? current;
+  /// נכנסו עם קוד מנהל (רואה ומוחק תוכניות של כולם).
+  bool isAdmin = false;
   AppState(this.pins) : cloud = CloudSync(pins);
 
   /// סנכרון תלמידים בין מכשירים (לפי קוד מוסד).

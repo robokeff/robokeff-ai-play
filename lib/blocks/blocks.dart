@@ -226,11 +226,11 @@ class BlockProgram {
 
   static String encodeAll(List<BlockProgram> ps) => jsonEncode(ps.map((p) => p.toJson()).toList());
   static List<BlockProgram> decodeAll(String? s) {
-    if (s == null) return examples();
+    if (s == null) return []; // משתמש חדש מתחיל ריק — הדוגמאות בקורס
     try {
       return (jsonDecode(s) as List).map((e) => fromJson(e as Map<String, dynamic>)).toList();
     } catch (_) {
-      return examples();
+      return [];
     }
   }
 

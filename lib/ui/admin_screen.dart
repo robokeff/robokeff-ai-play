@@ -8,6 +8,7 @@ import 'connect_screen.dart';
 import 'login_screen.dart' show askName, PinScreen;
 import 'm5_settings.dart';
 import 'pin_pad.dart';
+import 'blocks_screen.dart';
 import 'theme.dart';
 import 'welcome_screen.dart' show checkForUpdate, shareApp;
 
@@ -287,6 +288,14 @@ class _AdminScreenState extends State<AdminScreen> {
           ),
 
           _section('רובוט M5'),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.extension, size: 30, color: Color(0xFF7C3AED)),
+              title: const Text('תוכניות הבלוקים של התלמידים', style: TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: const Text('צפייה, סימון ומחיקה — של תלמיד אחד או של כולם'),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AllProgramsScreen())),
+            ),
+          ),
           M5DriveSettings(onChanged: () => setState(() {})),
           const SizedBox(height: 8),
           OutlinedButton.icon(

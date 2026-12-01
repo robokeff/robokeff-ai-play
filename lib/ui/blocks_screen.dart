@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../blocks/blocks.dart';
+import '../blocks/course.dart';
 import '../blocks/python.dart';
 import '../blocks/runner.dart';
 import '../game_engine/actions.dart';
@@ -56,6 +57,8 @@ class BlocksHomeScreen extends StatefulWidget {
 
 class _BlocksHomeScreenState extends State<BlocksHomeScreen> {
   late List<BlockProgram> programs = loadPrograms();
+  final Set<BlockProgram> _sel = {};
+  bool get _selecting => _sel.isNotEmpty;
 
   Future<void> _open(BlockProgram p) async {
     await Navigator.push(context, MaterialPageRoute(builder: (_) => BlockEditorScreen(program: p, all: programs)));
@@ -69,58 +72,300 @@ class _BlocksHomeScreenState extends State<BlocksHomeScreen> {
     if (mounted) _open(p);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('מתכנתים בבלוקים')),
-      floatingActionButton: FloatingActionButton.extended(onPressed: _new, icon: const Icon(Icons.add), label: const Text('תוכנית חדשה')),
-      body: SafeArea(
-        child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 96), children: [
-          Text('בונים תוכנית מבלוקים: תנועה, אור, צלילים, לולאות וחיישנים — ומריצים על הרובוט במסך או על הרובוט האמיתי.',
-              style: TextStyle(color: RK.muted, fontSize: 15, height: 1.4)),
-          const SizedBox(height: 12),
-          for (final p in programs)
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.extension, color: Color(0xFF7C3AED)),
-                title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                subtitle: Text('${_count(p.blocks)} בלוקים'),
-                onTap: () => _open(p),
-                trailing: IconButton(
-                  tooltip: 'מחיקה',
-                  icon: const Icon(Icons.delete_outline),
-                  onPressed: () async {
-                    final ok = await showDialog<bool>(
-                      context: context,
-                      builder: (c) => AlertDialog(
-                        title: Text('למחוק את "${p.name}"?'),
-                        actions: [
-                          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('ביטול')),
-                          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('מחיקה')),
-                        ],
-                      ),
-                    );
-                    if (ok != true) return;
-                    setState(() => programs.remove(p));
-                    savePrograms(programs);
+  Future<void> _deleteSelected() async {
+    final n = _sel.length;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(n == 1 ? 'למחוק את "${_sel.first.name}"?' : 'למחוק $n תוכניות?'),
+        content: const Text('אי אפשר לבטל.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('ביטול')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('מחיקה')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() {
+      programs.removeWhere(_sel.contains);
+      _sel.clear();
+    });
+    await savePrograms(programs);
+  }
+
+  /// מעתיק שיעור מהקורס לתוכניות שלי (פעם אחת — לא כפילויות).
+  Future<void> _copyLesson(CourseLesson l) async {
+    final name = l.program().name;
+    final exist = programs.where((p) => p.name == name).firstOrNull;
+    if (exist != null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('התוכנית כבר אצלכם — פותחים אותה')));
+      return _open(exist);
+    }
+    final p = l.program();
+    programs.add(p);
+    await savePrograms(programs);
+    if (mounted) _open(p);
+  }
+
+  void _lessonSheet(CourseLesson l) {
+    final prog = l.program();
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (c) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('שיעור ${l.n} · ${l.level}', style: TextStyle(color: RK.muted)),
+            Text(l.title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            Text(l.goal, style: const TextStyle(fontSize: 16, height: 1.4)),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(color: RK.navy2, borderRadius: BorderRadius.circular(12)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [for (final line in _lines(prog.blocks, 0)) Text(line, style: const TextStyle(fontSize: 14, height: 1.5))]),
+            ),
+            const SizedBox(height: 12),
+            Row(children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: () {
+                    Navigator.pop(c);
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => BlockRunScreen(program: l.program(), onRobot: false)));
                   },
+                  icon: const Icon(Icons.play_arrow),
+                  label: const Text('הרצה במסך'),
                 ),
               ),
+              const SizedBox(width: 8),
+              if (app.m5.isConnected)
+                Expanded(
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1F8A5B)),
+                    onPressed: () {
+                      Navigator.pop(c);
+                      Navigator.push(context, MaterialPageRoute(builder: (_) => BlockRunScreen(program: l.program(), onRobot: true)));
+                    },
+                    icon: const Icon(Icons.smart_toy),
+                    label: const Text('על הרובוט'),
+                  ),
+                ),
+            ]),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () {
+                Navigator.pop(c);
+                _copyLesson(l);
+              },
+              icon: const Icon(Icons.content_copy),
+              label: const Text('להעתיק לתוכניות שלי ולשנות'),
             ),
-          TextButton.icon(
-            onPressed: () {
-              setState(() => programs.addAll(BlockProgram.examples()));
-              savePrograms(programs);
-            },
-            icon: const Icon(Icons.auto_awesome),
-            label: const Text('להוסיף את תוכניות הדוגמה'),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  static List<String> _lines(List<Block> bs, int depth) => [
+        for (final b in bs) ...[
+          '${'    ' * depth}${describe(b)}',
+          ..._lines(b.body, depth + 1),
+          if (b.elseBody.isNotEmpty) ...['${'    ' * depth}אחרת:', ..._lines(b.elseBody, depth + 1)],
+        ]
+      ];
+
+  Widget _mine() => ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 96), children: [
+        Text(
+            app.current == null
+                ? 'התוכניות נשמרות לכל תלמיד בנפרד.'
+                : 'התוכניות של ${app.current!.name}. לחיצה ארוכה = סימון כמה תוכניות למחיקה.',
+            style: TextStyle(color: RK.muted, fontSize: 15, height: 1.4)),
+        const SizedBox(height: 10),
+        if (programs.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: Column(children: [
+              const Text('🧩', style: TextStyle(fontSize: 48)),
+              const SizedBox(height: 6),
+              Text('עוד אין תוכניות. לוחצים "תוכנית חדשה" — או מתחילים מהקורס.', textAlign: TextAlign.center, style: TextStyle(color: RK.muted, fontSize: 16)),
+            ]),
           ),
-        ]),
+        for (final p in programs)
+          Card(
+            color: _sel.contains(p) ? RK.blue.withValues(alpha: 0.18) : null,
+            child: ListTile(
+              leading: _selecting
+                  ? Checkbox(value: _sel.contains(p), onChanged: (v) => setState(() => v == true ? _sel.add(p) : _sel.remove(p)))
+                  : const Icon(Icons.extension, color: Color(0xFF7C3AED)),
+              title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text('${_count(p.blocks)} בלוקים'),
+              onTap: () => _selecting ? setState(() => _sel.contains(p) ? _sel.remove(p) : _sel.add(p)) : _open(p),
+              onLongPress: () => setState(() => _sel.add(p)),
+              trailing: _selecting
+                  ? null
+                  : IconButton(
+                      tooltip: 'מחיקה',
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: () {
+                        _sel
+                          ..clear()
+                          ..add(p);
+                        _deleteSelected();
+                      },
+                    ),
+            ),
+          ),
+      ]);
+
+  Widget _course() {
+    final levels = <String>[];
+    for (final l in course) {
+      if (!levels.contains(l.level)) levels.add(l.level);
+    }
+    return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 96), children: [
+      Text('30 תוכניות לדוגמה — מהצעד הראשון ועד רובוט שמקשיב ומרגיש. פותחים, מריצים, ומעתיקים כדי לשנות.',
+          style: TextStyle(color: RK.muted, fontSize: 15, height: 1.4)),
+      for (final lv in levels) ...[
+        Padding(padding: const EdgeInsets.only(top: 14, bottom: 4), child: Text(lv, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800))),
+        for (final l in course.where((x) => x.level == lv))
+          Card(
+            child: ListTile(
+              leading: CircleAvatar(backgroundColor: const Color(0xFF7C3AED), child: Text('${l.n}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800))),
+              title: Text(l.title, style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text(l.goal, maxLines: 2, overflow: TextOverflow.ellipsis),
+              trailing: programs.any((p) => p.name == l.program().name) ? const Icon(Icons.check_circle, color: Color(0xFF22C55E)) : const Icon(Icons.chevron_left),
+              onTap: () => _lessonSheet(l),
+            ),
+          ),
+      ],
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(_selecting ? 'נבחרו ${_sel.length}' : 'מתכנתים בבלוקים'),
+          leading: _selecting ? IconButton(icon: const Icon(Icons.close), onPressed: () => setState(_sel.clear)) : null,
+          actions: [
+            if (_selecting) ...[
+              TextButton(onPressed: () => setState(() => _sel.addAll(programs)), child: const Text('הכול')),
+              IconButton(tooltip: 'מחיקת הנבחרות', icon: const Icon(Icons.delete), onPressed: _deleteSelected),
+            ] else if (app.isAdmin)
+              IconButton(
+                tooltip: 'כל התוכניות (מנהל)',
+                icon: const Icon(Icons.admin_panel_settings),
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AllProgramsScreen())).then((_) => setState(() => programs = loadPrograms())),
+              ),
+          ],
+          bottom: const TabBar(tabs: [Tab(text: 'התוכניות שלי'), Tab(text: '🎓 קורס · 30 דוגמאות')]),
+        ),
+        floatingActionButton: _selecting ? null : FloatingActionButton.extended(onPressed: _new, icon: const Icon(Icons.add), label: const Text('תוכנית חדשה')),
+        body: SafeArea(child: TabBarView(children: [_mine(), _course()])),
       ),
     );
   }
 
   static int _count(List<Block> bs) => bs.fold(0, (a, b) => a + 1 + _count(b.body) + _count(b.elseBody));
+}
+
+/// מנהל: התוכניות של כל התלמידים במכשיר — סימון ומחיקה (גם של כולם).
+class AllProgramsScreen extends StatefulWidget {
+  const AllProgramsScreen({super.key});
+  @override
+  State<AllProgramsScreen> createState() => _AllProgramsScreenState();
+}
+
+class _AllProgramsScreenState extends State<AllProgramsScreen> {
+  final Set<String> _sel = {}; // "מפתח|אינדקס"
+
+  Map<String, List<BlockProgram>> _load() {
+    final prefs = app.pins.prefs;
+    return {
+      for (final k in prefs.getKeys().where((k) => k.startsWith('blocks_v1_')).toList()..sort())
+        k: BlockProgram.decodeAll(prefs.getString(k)),
+    }..removeWhere((_, v) => v.isEmpty);
+  }
+
+  String _owner(String key) {
+    final id = key.substring('blocks_v1_'.length);
+    if (id == 'guest') return 'אורח / מנהל';
+    return app.pins.players.where((p) => p.id == id).firstOrNull?.name ?? 'תלמיד שנמחק';
+  }
+
+  Future<void> _delete({bool all = false}) async {
+    final data = _load();
+    final n = all ? data.values.fold<int>(0, (a, l) => a + l.length) : _sel.length;
+    if (n == 0) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(all ? 'למחוק את כל $n התוכניות של כל התלמידים?' : 'למחוק $n תוכניות?'),
+        content: const Text('אי אפשר לבטל.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('ביטול')),
+          FilledButton(style: FilledButton.styleFrom(backgroundColor: RK.red), onPressed: () => Navigator.pop(c, true), child: const Text('מחיקה')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final prefs = app.pins.prefs;
+    for (final e in data.entries) {
+      final keep = <BlockProgram>[
+        for (final (i, p) in e.value.indexed)
+          if (!all && !_sel.contains('${e.key}|$i')) p,
+      ];
+      await prefs.setString(e.key, BlockProgram.encodeAll(keep));
+    }
+    setState(_sel.clear);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final data = _load();
+    return Scaffold(
+      appBar: AppBar(title: Text(_sel.isEmpty ? 'כל התוכניות (מנהל)' : 'נבחרו ${_sel.length}'), actions: [
+        if (_sel.isNotEmpty) IconButton(tooltip: 'מחיקת הנבחרות', icon: const Icon(Icons.delete), onPressed: () => _delete()),
+        PopupMenuButton<String>(
+          onSelected: (v) => _delete(all: true),
+          itemBuilder: (_) => const [PopupMenuItem(value: 'all', child: Text('מחיקת כל התוכניות של כולם'))],
+        ),
+      ]),
+      body: SafeArea(
+        child: data.isEmpty
+            ? Center(child: Text('אין תוכניות במכשיר', style: TextStyle(color: RK.muted, fontSize: 18)))
+            : ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+                for (final e in data.entries) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12, bottom: 4),
+                    child: Row(children: [
+                      Expanded(child: Text('👤 ${_owner(e.key)} · ${e.value.length}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
+                      TextButton(
+                        onPressed: () => setState(() {
+                          for (var i = 0; i < e.value.length; i++) {
+                            _sel.add('${e.key}|$i');
+                          }
+                        }),
+                        child: const Text('סימון הכול'),
+                      ),
+                    ]),
+                  ),
+                  for (final (i, p) in e.value.indexed)
+                    CheckboxListTile(
+                      dense: true,
+                      value: _sel.contains('${e.key}|$i'),
+                      onChanged: (v) => setState(() => v == true ? _sel.add('${e.key}|$i') : _sel.remove('${e.key}|$i')),
+                      title: Text(p.name),
+                    ),
+                ],
+              ]),
+      ),
+    );
+  }
 }
 
 // ============================ העורך ============================

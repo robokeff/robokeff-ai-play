@@ -173,7 +173,10 @@ class _PinScreenState extends State<PinScreen> {
 
   bool get _choosing => widget.player != null && (widget.adminSetsPin || widget.player!.pinHash == null);
 
-  void _goAdmin() => Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const AdminScreen()));
+  void _goAdmin() {
+    app.isAdmin = true;
+    Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const AdminScreen()));
+  }
 
   Future<PinReply?> _onPin(String pin) async {
     final p = widget.player;
@@ -243,6 +246,7 @@ class _PinScreenState extends State<PinScreen> {
 
   Future<void> _enter(Player p) async {
     app.current = p;
+    app.isAdmin = false;
     await app.pins.countEntry(p);
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const ModeScreen()), (r) => r.isFirst);
