@@ -23,6 +23,8 @@ class CloudSync {
   final version = ValueNotifier<int>(0);
   String status = '';
   DateTime? lastOk;
+  /// כמה תלמידים יש בענן במוסד הזה (אחרי הסנכרון האחרון).
+  int cloudCount = 0;
   bool _busy = false, _again = false;
   Timer? _t;
 
@@ -52,6 +54,10 @@ class CloudSync {
           .timeout(const Duration(seconds: 12));
       if (pull.statusCode != 200) throw Exception('pull ${pull.statusCode}');
       final j = jsonDecode(pull.body) as Map<String, dynamic>;
+      final ids = {
+        for (final p in (j['players'] as List? ?? []).cast<Map<String, dynamic>>())
+          if (p['deleted'] != true) p['id'],
+      }..addAll(store.players.map((p) => p.id));
       await store.mergeRemote(j['players'] as List? ?? [], j['admin'] as Map<String, dynamic>?);
       final push = await http
           .post(Uri.parse('$_url/aikeff_push'),
@@ -59,7 +65,8 @@ class CloudSync {
           .timeout(const Duration(seconds: 12));
       if (push.statusCode != 200) throw Exception('push ${push.statusCode}');
       lastOk = DateTime.now();
-      status = 'מסונכרן ✓';
+      cloudCount = ids.length;
+      status = 'מסונכרן ✓ · $cloudCount תלמידים בענן';
       return true;
     } catch (e) {
       status = 'אין חיבור לענן — עובדים מהטלפון';

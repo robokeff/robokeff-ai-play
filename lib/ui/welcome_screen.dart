@@ -123,15 +123,18 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                     ),
                   ]),
                   const SizedBox(height: 18),
-                  // הלוגו של רובוכיף — בגדול
-                  Container(
-                    padding: const EdgeInsets.all(14),
+                  // הלוגו של רובוכיף — בגודל בינוני
+                  Center(
+                    child: Container(
+                    constraints: const BoxConstraints(maxWidth: 200, maxHeight: 110),
+                    padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(26),
                       boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 16, offset: Offset(0, 6))],
                     ),
                     child: Image.asset('assets/robokeff_logo.jpg', fit: BoxFit.contain, semanticLabel: 'רובוכיף — חדשנות ומצוינות טכנולוגית'),
+                  ),
                   ),
                   const SizedBox(height: 22),
                   Container(
