@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../blocks/blocks.dart';
@@ -5,6 +6,7 @@ import '../blocks/python.dart';
 import '../game_engine/actions.dart';
 import '../media/melody.dart';
 import '../main.dart';
+import '../diagnostics/error_journal.dart';
 import '../robot_transport/robot_controller.dart';
 import '../voice/voice_commands.dart';
 import '../voice/voice_listener.dart';
@@ -23,12 +25,22 @@ class _VoiceScreenState extends State<VoiceScreen> {
   String _heard = '';
   String _result = '';
   String _status = '';
+  String _robot = ''; // מה קרה ברובוט — לא נמחק כשההקשבה מתחדשת
+  bool _robotBad = false;
+  void _setRobot(String t, {bool bad = false}) {
+    if (!mounted) return;
+    setState(() {
+      _robot = t;
+      _robotBad = bad;
+    });
+    if (bad) ErrorJournal.record('קול → רובוט: $t', category: 'voice');
+  }
   bool _onRobot = true; // לבדוק את הפקודות על רובוט M5 (כשמחובר)
   String? _lastRun;
 
   /// מבצע את הפקודה ברובוט M5 (כתוכנית קצרה שרצה בבקר).
   Future<void> _runOnM5(VoiceCommand c) async {
-    if (!app.m5.isConnected) return;
+    if (!app.m5.isConnected) return _setRobot('הרובוט לא מחובר — הפקודה רק במסך', bad: true);
     final key = '${c.label}|${c.heard}';
     if (key == _lastRun) return;
     _lastRun = key;
@@ -48,13 +60,16 @@ class _VoiceScreenState extends State<VoiceScreen> {
         VoiceKind.text => [Block(BlockType.text, text: c.text)],
         VoiceKind.stop => <Block>[],
       };
-      if (mounted) setState(() => _status = '🤖 שולחים לרובוט: ${c.label}');
-      await app.m5.runAndWait(BlockPython(app.m5.config).compile(blocks));
-      if (mounted) setState(() => _status = '🤖 בוצע ברובוט ✓ ${c.label}');
+      _setRobot('🤖 שולחים לרובוט: ${c.label}…');
+      final t0 = DateTime.now();
+      await app.m5.runAndWait(BlockPython(app.m5.config).compile(blocks), timeout: const Duration(seconds: 25));
+      _setRobot('🤖 בוצע ברובוט ✓ ${c.label} (${DateTime.now().difference(t0).inMilliseconds}ms)');
     } on PendingHardwareVerification {
-      if (mounted) setState(() => _status = 'הרובוט מחובר אבל "הרובוט האמיתי זז" כבוי — מדליקים במסך החיבור');
+      _setRobot('הרובוט מחובר אבל "הרובוט האמיתי זז" כבוי — מדליקים במסך החיבור', bad: true);
+    } on TimeoutException {
+      _setRobot('הבקר לא ענה בזמן (${c.label}). בודקים חיבור ומנסים שוב.', bad: true);
     } catch (e) {
-      if (mounted) setState(() => _status = 'הרובוט לא ביצע: ${e.toString().replaceFirst('Exception: ', '')}');
+      _setRobot('הרובוט לא ביצע: ${e.toString().replaceFirst('Exception: ', '')}', bad: true);
     }
   }
 
@@ -207,6 +222,16 @@ class _VoiceScreenState extends State<VoiceScreen> {
                   onChanged: app.m5.isConnected ? (v) => setState(() => _onRobot = v) : null,
                 ),
                 if (_status.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_status, textAlign: TextAlign.center)),
+                if (_robot.isNotEmpty)
+                  Container(
+                    margin: const EdgeInsets.only(top: 8),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: (_robotBad ? RK.red : const Color(0xFF1F8A5B)).withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(_robot, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                  ),
                 if (_heard.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text('שמעתי: "$_heard"', textAlign: TextAlign.center)),
                 if (_result.isNotEmpty)
                   Padding(

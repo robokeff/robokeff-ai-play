@@ -14,6 +14,7 @@ import '../game_engine/rules.dart';
 import '../gesture_rules/gesture.dart';
 import '../gesture_rules/gesture_engine.dart';
 import '../main.dart';
+import '../diagnostics/error_journal.dart';
 import '../robot_transport/humanoid.dart';
 import '../robot_transport/robot_controller.dart';
 import '../vision/camera_rules.dart';
@@ -488,10 +489,16 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     if (robotJob != null) {
       try {
         await robotJob.timeout(const Duration(seconds: 45));
+        if (sign == 'קול' || preempt) _toast2('🤖 ✓');
       } on PendingHardwareVerification {
-        _m5Note ??= 'הבקר מחובר, אבל "הרובוט האמיתי זז" כבוי. לוחצים "להפעיל רובוט" למעלה.';
+        _m5Note = 'הבקר מחובר, אבל "הרובוט האמיתי זז" כבוי. לוחצים "להפעיל רובוט" למעלה.';
+        _toast2('🤖 "הרובוט האמיתי זז" כבוי');
       } catch (e) {
-        if (mounted && token == _programToken) setState(() => _m5Note = 'הרובוט לא ביצע: $e');
+        ErrorJournal.record('פעולה ($sign) לא בוצעה ברובוט: $e', category: 'voice');
+        if (mounted && token == _programToken) {
+          setState(() => _m5Note = 'הרובוט לא ביצע: $e');
+          _toast2('🤖 לא בוצע: $e');
+        }
       }
     }
     if (thenNonStop != null && token == _programToken) {
