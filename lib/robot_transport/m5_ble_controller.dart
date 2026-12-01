@@ -655,6 +655,22 @@ class M5BleController extends RobotController {
   }
 
   // ---- תנועה מדויקת (מקודדים) ----
+  /// נקרא אחרי שהתיקון הנלמד לפנייה השתנה — לשמור את ההגדרות.
+  void Function()? onConfigLearned;
+
+  /// "RKT:<בפועל>:<יעד>" מהבקר — לומדים כמה הרובוט ממשיך להסתובב מהתנופה, והפנייה הבאה מדויקת יותר.
+  void _learnTurns(String out) {
+    var changed = false;
+    for (final m in RegExp(r'RKT:(\d+):(\d+)').allMatches(out)) {
+      final a = double.parse(m.group(1)!), t = double.parse(m.group(2)!);
+      if (config.learnTurn(a, t)) {
+        changed = true;
+        _log('פנייה: יעד ${t.round()}° גלגל, בפועל ${a.round()}° → תיקון תנופה ${config.turnLead.toStringAsFixed(1)}°');
+      }
+    }
+    if (changed) onConfigLearned?.call();
+  }
+
   Future<void> _precise(String call, Duration timeout) async {
     _requireMotion();
     lastMotion = DateTime.now();
@@ -662,6 +678,7 @@ class M5BleController extends RobotController {
     _pendingMotion = null;
     _log('precise $call');
     final r = await _exec(M5Motion.program(call), waitForResult: true, timeout: timeout, gen: gen);
+    _learnTurns(r?.stdout ?? '');
     final err = r?.stderr ?? '';
     if (err.contains('NO_ENCODER')) throw Exception('למנוע אין מקודד — סיבוב לפי מעלות עובד רק עם מנוע BE-3581');
     if (err.contains('ENCODER_STALLED')) throw Exception('הגלגל לא זז (נתקע, או שאין לו מקודד)');
@@ -675,6 +692,7 @@ class M5BleController extends RobotController {
     _pendingMotion = null;
     _log('run program (${code.length} bytes)');
     final r = await _exec(code, waitForResult: true, timeout: timeout, gen: _stopGeneration);
+    _learnTurns(r?.stdout ?? '');
     final err = r?.stderr ?? '';
     if (err.contains('NO_ENCODER')) throw Exception('למנוע אין מקודד — סיבוב לפי מעלות עובד רק עם מנוע BE-3581');
     if (err.trim().isNotEmpty && !err.contains('KeyboardInterrupt')) throw Exception('שגיאה בבקר: ${err.trim().split('\n').last}');

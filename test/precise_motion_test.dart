@@ -19,9 +19,9 @@ void main() {
     final c = M5MotorConfig(speed: 40, wheelCm: 6, trackCm: 12);
     expect(M5Motion.driveCmCall(c, 30), startsWith('_rk_sync(1, -1, 40, 0, 573.0)'));
     expect(M5Motion.driveCmCall(c, -20), startsWith('_rk_sync(-1, 1,'));
-    expect(M5Motion.turnCall(c, 90), '_rk_turn(1, 1, 40, 180.0)'); // מהירות מתונה (25–40) // ימינה: שני המנועים באותו סימן (מנוגד פיזית)
-    expect(M5Motion.turnCall(c, -90), '_rk_turn(-1, -1, 40, 180.0)');
-    expect(M5Motion.turnCall(M5MotorConfig(speed: 100), 90), startsWith('_rk_turn(1, 1, 40,')); // גם בסרגל 100
+    expect(M5Motion.turnCall(c, 90), '_rk_turn(1, 1, 40, 180.0, 6.0)'); // מהירות מהסרגל + תיקון תנופה // ימינה: שני המנועים באותו סימן (מנוגד פיזית)
+    expect(M5Motion.turnCall(c, -90), '_rk_turn(-1, -1, 40, 180.0, 6.0)');
+    expect(M5Motion.turnCall(M5MotorConfig(speed: 100), 90), startsWith('_rk_turn(1, 1, 100,')); // המהירות מהסרגל
     expect(M5Motion.driveSecondsCall(c, 2), '_rk_sync(1, -1, 40, 100, 0)');
   });
 
@@ -70,5 +70,12 @@ void main() {
     expect(code, contains('_rk_turn('));
     expect(code, contains('rcu.SetInSound(1047, 200)'));
     expect(code.trim().endsWith('_rk_stop()'), isTrue);
+  });
+
+  test('לומדים את התנופה בפנייה', () {
+    final c = M5MotorConfig();
+    expect(c.learnTurn(200, 180), isTrue); // הסתובב 20° יותר מדי
+    expect(c.turnLead, greaterThan(6));
+    expect(c.learnTurn(10, 180), isFalse); // מדידה חריגה — מתעלמים
   });
 }

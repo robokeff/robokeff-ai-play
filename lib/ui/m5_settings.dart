@@ -77,14 +77,14 @@ class _M5DriveSettingsState extends State<M5DriveSettings> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
             child: Column(children: [
-              Text('בדיקת כיוונים (חצי שנייה):', style: TextStyle(color: RK.muted, fontSize: 13)),
+              Text('בדיקת כיוונים: קדימה/אחורה חצי שנייה · פניות 90° לפי המידות והמהירות', style: TextStyle(color: RK.muted, fontSize: 13)),
               const SizedBox(height: 6),
               Row(children: [
                 for (final (icon, label, f) in [
                   (Icons.arrow_upward, 'קדימה', () => app.m5.drive(1, maxDuration: const Duration(milliseconds: 600))),
                   (Icons.arrow_downward, 'אחורה', () => app.m5.drive(-1, maxDuration: const Duration(milliseconds: 600))),
-                  (Icons.turn_left, 'שמאלה', () => app.m5.turn(-1, maxDuration: const Duration(milliseconds: 600))),
-                  (Icons.turn_right, 'ימינה', () => app.m5.turn(1, maxDuration: const Duration(milliseconds: 600))),
+                  (Icons.turn_left, 'שמאלה 90°', () => app.m5.turnDegrees(-90)),
+                  (Icons.turn_right, 'ימינה 90°', () => app.m5.turnDegrees(90)),
                 ])
                   Expanded(
                     child: Padding(
@@ -295,7 +295,7 @@ class _GeometryTileState extends State<_GeometryTile> {
         Text('הרובוט מסתובב פחות מדי? מגדילים את הכיול. יותר מדי? מקטינים.', style: TextStyle(color: RK.muted, fontSize: 12)),
         Text('פנייה ונסיעה מדויקות וסיבוב M1/M2 לפי מעלות — עם מנוע BE-3581 (מקודד). בלי מקודד הפנייה נעשית לפי זמן משוער.',
             style: TextStyle(color: RK.muted, fontSize: 12)),
-        Text('לפי המידות: פנייה 90° = ${c.turnMotorDegrees(90).round()}° בכל גלגל · 30 ס״מ = ${c.distanceMotorDegrees(30).round()}° גלגל',
+        Text('לפי המידות: פנייה 90° = ${c.turnMotorDegrees(90).round()}° בכל גלגל · 30 ס״מ = ${c.distanceMotorDegrees(30).round()}° גלגל · תיקון תנופה נלמד: ${c.turnLead.toStringAsFixed(1)}°',
             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
         if (!app.m5.isConnected) Text('כדי לבדוק על הרובוט — מתחברים, והכפתורים יופיעו כאן.', style: TextStyle(color: RK.muted, fontSize: 12)),
         if (app.m5.isConnected) ...[
