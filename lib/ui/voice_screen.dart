@@ -5,6 +5,7 @@ import '../blocks/python.dart';
 import '../game_engine/actions.dart';
 import '../media/melody.dart';
 import '../main.dart';
+import '../robot_transport/robot_controller.dart';
 import '../voice/voice_commands.dart';
 import '../voice/voice_listener.dart';
 import 'theme.dart';
@@ -22,7 +23,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
   String _heard = '';
   String _result = '';
   String _status = '';
-  bool _onRobot = app.m5.isConnected; // לבדוק את הפקודות על רובוט M5
+  bool _onRobot = true; // לבדוק את הפקודות על רובוט M5 (כשמחובר)
   String? _lastRun;
 
   /// מבצע את הפקודה ברובוט M5 (כתוכנית קצרה שרצה בבקר).
@@ -47,9 +48,13 @@ class _VoiceScreenState extends State<VoiceScreen> {
         VoiceKind.text => [Block(BlockType.text, text: c.text)],
         VoiceKind.stop => <Block>[],
       };
-      await app.m5.runProgram(BlockPython(app.m5.config).compile(blocks));
+      if (mounted) setState(() => _status = '🤖 שולחים לרובוט: ${c.label}');
+      await app.m5.runAndWait(BlockPython(app.m5.config).compile(blocks));
+      if (mounted) setState(() => _status = '🤖 בוצע ברובוט ✓ ${c.label}');
+    } on PendingHardwareVerification {
+      if (mounted) setState(() => _status = 'הרובוט מחובר אבל "הרובוט האמיתי זז" כבוי — מדליקים במסך החיבור');
     } catch (e) {
-      if (mounted) setState(() => _status = 'הרובוט החזיר שגיאה: $e');
+      if (mounted) setState(() => _status = 'הרובוט לא ביצע: ${e.toString().replaceFirst('Exception: ', '')}');
     }
   }
 

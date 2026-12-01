@@ -113,22 +113,30 @@ class M5BleController extends RobotController {
   /// מחכה למצב האמיתי של ה-Bluetooth. מיד כשהאפליקציה עולה המצב "לא ידוע" —
   /// אסור לפרש את זה ככבוי. אם הוא באמת כבוי, מבקשים מאנדרואיד להדליק.
   Future<void> ensureBluetoothOn() async {
-    await [Permission.bluetoothScan, Permission.bluetoothConnect, Permission.locationWhenInUse].request();
+    // כבר דלוק — ממשיכים מיד (בלי הרשאות שוב ובלי לבקש להדליק)
+    if (FlutterBluePlus.adapterStateNow == BluetoothAdapterState.on) return;
+    final need = [Permission.bluetoothScan, Permission.bluetoothConnect, Permission.locationWhenInUse];
+    final granted = await Future.wait(need.map((p) => p.isGranted));
+    if (granted.contains(false)) await need.request();
     Future<BluetoothAdapterState> settled(Duration t) => FlutterBluePlus.adapterState
         .where((s) => s != BluetoothAdapterState.unknown && s != BluetoothAdapterState.turningOn)
         .first
         .timeout(t, onTimeout: () => FlutterBluePlus.adapterStateNow);
     var st = await settled(const Duration(seconds: 4));
     _log('adapter: $st');
+    if (st == BluetoothAdapterState.on) return;
     if (st == BluetoothAdapterState.unauthorized) {
       throw Exception('אין הרשאת Bluetooth. אשרו "מכשירים בקרבת מקום" בהגדרות האפליקציה.');
     }
-    if (st != BluetoothAdapterState.on) {
+    // רק אם הוא באמת כבוי — מבקשים מהמערכת להדליק (ולא נתקעים: מוגבל בזמן)
+    if (st == BluetoothAdapterState.off) {
       try {
-        await FlutterBluePlus.turnOn(timeout: 10);
+        await FlutterBluePlus.turnOn(timeout: 8).timeout(const Duration(seconds: 9));
       } catch (_) {}
-      st = await FlutterBluePlus.adapterState.where((s) => s == BluetoothAdapterState.on).first
-          .timeout(const Duration(seconds: 8), onTimeout: () => FlutterBluePlus.adapterStateNow);
+      st = await FlutterBluePlus.adapterState
+          .where((s) => s == BluetoothAdapterState.on)
+          .first
+          .timeout(const Duration(seconds: 6), onTimeout: () => FlutterBluePlus.adapterStateNow);
     }
     if (st != BluetoothAdapterState.on) throw Exception('Bluetooth כבוי. הדליקו אותו ונסו שוב.');
   }

@@ -62,6 +62,9 @@ class BlockPython {
           out.writeln('$pad${M5Motion.turnCall(cfg, b.motor == RobotCommand.turnLeft ? -b.value.abs() : b.value.abs())}');
         case BlockType.driveCm:
           out.writeln('$pad${M5Motion.driveCmCall(cfg, b.motor == RobotCommand.backward ? -b.value.abs() : b.value.abs())}');
+        case BlockType.waitVoice:
+        case BlockType.ifVoice:
+          out.writeln('${pad}pass  # קול — רק מהטלפון');
         case BlockType.motorDeg:
           out.writeln('$pad${M5Motion.motorDegCall(cfg, b.times, b.value)}');
         case BlockType.driveSync:

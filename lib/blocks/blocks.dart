@@ -13,6 +13,8 @@ enum BlockType {
   driveCm, // נסיעה ישרה מסונכרנת למרחק (motor = קדימה/אחורה, value = ס״מ)
   driveSync, // נסיעה ישרה מסונכרנת לפי זמן (motor, seconds)
   motorDeg, // מנוע M1/M2 לפי מעלות (times = יציאה, value = מעלות) — מנוע BE-3581
+  waitVoice, // 🎤 חכה עד שאומרים [text]
+  ifVoice, // 🎤 אם שומעים [text] (body / elseBody)
   action, // פעולה מוכנה (נפנוף, ריקוד…)
   motorOn, // להתחיל לנסוע/לפנות בלי לעצור
   stop, // לעצור
@@ -83,7 +85,7 @@ class Block {
       : body = body ?? [],
         elseBody = elseBody ?? [];
 
-  bool get isContainer => type == BlockType.repeat || type == BlockType.forever || type == BlockType.ifSensor;
+  bool get isContainer => type == BlockType.repeat || type == BlockType.forever || type == BlockType.ifSensor || type == BlockType.ifVoice;
 
   Map<String, dynamic> toJson() => {
         't': type.name,
@@ -99,6 +101,7 @@ class Block {
         if (type == BlockType.drawing && drawing != null) ...{'d': drawing!.toJson(), 'ds': showSeconds},
         if (type == BlockType.melody && melody != null) 'ml': melody!.toJson(),
         if (type == BlockType.text) ...{'tx': text, 'sc': scrolling, 'ds': showSeconds},
+        if (type == BlockType.waitVoice || type == BlockType.ifVoice) 'tx': text,
         if (body.isNotEmpty) 'b': body.map((b) => b.toJson()).toList(),
         if (elseBody.isNotEmpty) 'e': elseBody.map((b) => b.toJson()).toList(),
       };
@@ -168,6 +171,8 @@ String describe(Block b) => switch (b.type) {
       BlockType.motorOn => '🚗 ${motorNames[b.motor]} (ממשיך)',
       BlockType.turnDeg => '${b.motor == RobotCommand.turnLeft ? '↰ שמאלה' : '↱ ימינה'} ${b.value.round()}°',
       BlockType.driveCm => '🎯 ${b.motor == RobotCommand.backward ? 'אחורה' : 'קדימה'} ישר ${b.value.round()} ס״מ',
+      BlockType.waitVoice => '🎤 חכה עד שאומרים "${b.text}"',
+      BlockType.ifVoice => '🎤 אם שומעים "${b.text}"',
       BlockType.motorDeg => '⚙️ מנוע M${b.times == 2 ? 2 : 1} ${b.value.round()}° (BE-3581)',
       BlockType.driveSync => '🎯 ${b.motor == RobotCommand.backward ? 'אחורה' : 'קדימה'} ישר ${b.seconds % 1 == 0 ? b.seconds.toInt() : b.seconds} שניות',
       BlockType.stop => '■ עצור',
@@ -184,6 +189,10 @@ String describe(Block b) => switch (b.type) {
     };
 
 /// אותה תוכנית בלי צלילים ומנגינות (כשבוחרים "צלילים רק בטלפון").
+/// האם התוכנית משתמשת בפקודות קוליות (הטלפון מקשיב — ולכן היא רצה מהטלפון).
+bool usesVoice(List<Block> bs) =>
+    bs.any((b) => b.type == BlockType.waitVoice || b.type == BlockType.ifVoice || usesVoice(b.body) || usesVoice(b.elseBody));
+
 /// האם התוכנית משתמשת בתנועה מדויקת (צריך לשלוח לבקר את פונקציות המקודדים).
 bool usesPrecise(List<Block> bs) => bs.any((b) =>
     b.type == BlockType.turnDeg ||

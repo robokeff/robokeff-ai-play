@@ -16,6 +16,8 @@ import '../media/tone_player.dart';
 import '../main.dart';
 import '../robot_transport/robot_controller.dart';
 import 'theme.dart';
+import '../voice/voice_listener.dart';
+import '../voice/voice_commands.dart';
 
 String _key() => 'blocks_v1_${app.current?.id ?? 'guest'}';
 List<LedDrawing> loadDrawingsForPalette() => LedDrawing.decodeLibrary(app.pins.prefs.getString(LedDrawing.storageKey));
@@ -26,6 +28,7 @@ Future<void> savePrograms(List<BlockProgram> ps) => app.pins.prefs.setString(_ke
 Color blockColor(BlockType t) => switch (t) {
       BlockType.action || BlockType.motorOn || BlockType.stop => const Color(0xFF2457F5),
       BlockType.turnDeg || BlockType.driveCm || BlockType.driveSync || BlockType.motorDeg => const Color(0xFF1D4ED8),
+      BlockType.waitVoice || BlockType.ifVoice => const Color(0xFFDB2777),
       BlockType.led || BlockType.beep => const Color(0xFFF08A00),
       BlockType.wait || BlockType.waitUntil => const Color(0xFF0891B2),
       BlockType.repeat || BlockType.forever => const Color(0xFF7C3AED),
@@ -434,6 +437,11 @@ class _Palette extends StatelessWidget {
             Block(BlockType.motorOn, motor: RobotCommand.turnRight),
             Block(BlockType.stop),
           ]),
+          group('🎤 פקודות קוליות', [
+            Block(BlockType.waitVoice, text: 'קדימה'),
+            Block(BlockType.ifVoice, text: 'ימינה'),
+            Block(BlockType.ifVoice, text: 'עצור'),
+          ]),
           group('תנועה מדויקת (מקודדים)', [
             Block(BlockType.turnDeg, motor: RobotCommand.turnRight, value: 90),
             Block(BlockType.turnDeg, motor: RobotCommand.turnLeft, value: 90),
@@ -515,6 +523,26 @@ class _BlockEditorState extends State<_BlockEditor> {
           ]),
           Slider(min: 5, max: 360, divisions: 71, label: '${b.value.round()}°', value: b.value.clamp(5, 360).toDouble(), onChanged: (v) => setState(() => b.value = v.roundToDouble())),
           Text('ברובוט: לפי המקודדים, קוטר הגלגל ורוחב הרובוט שהוגדרו במסך החיבור', style: TextStyle(color: RK.muted, fontSize: 13)),
+        ]);
+      case BlockType.waitVoice:
+      case BlockType.ifVoice:
+        children.addAll([
+          TextFormField(
+            initialValue: b.text,
+            maxLength: 30,
+            decoration: const InputDecoration(labelText: 'מה אומרים? (מילה או משפט קצר)'),
+            onChanged: (v) => setState(() => b.text = v.trim()),
+          ),
+          Wrap(spacing: 6, children: [
+            for (final w in ['קדימה', 'אחורה', 'ימינה', 'שמאלה', 'עצור', 'רקוד', 'אדום', 'שלום'])
+              ActionChip(label: Text(w), onPressed: () => setState(() => b.text = w)),
+          ]),
+          const SizedBox(height: 6),
+          Text(
+              b.type == BlockType.waitVoice
+                  ? 'התוכנית מחכה עד שאומרים את המילה. הטלפון מקשיב — גם כשהתוכנית רצה על הרובוט.'
+                  : 'אם אמרו את המילה מאז הבדיקה הקודמת — מבצעים את מה שבפנים. שמים בתוך "חזור לנצח" כדי להקשיב כל הזמן.',
+              style: TextStyle(color: RK.muted, fontSize: 13)),
         ]);
       case BlockType.motorDeg:
         children.addAll([
@@ -679,6 +707,78 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
   // חיישנים מדומים
   double _tiltX = 0, _tiltY = 0, _color = 0;
   bool _touchL = false, _touchR = false;
+  // 🎤 פקודות קוליות בתוכנית: הטלפון מקשיב
+  VoiceListener? _voice;
+  final List<String> _heardLog = [];
+  String _lastHeard = '';
+  // תוכנית עם קול + רובוט אמיתי: רצה מהטלפון ושולחת כל בלוק לרובוט
+  bool get _hybrid => widget.onRobot && usesVoice(widget.program.blocks);
+  Timer? _keepMotor;
+  (double, double)? _motorLR;
+
+  @override
+  Future<bool> heard(String phrase) async {
+    final p = VoiceParser.normalize(phrase);
+    if (p.isEmpty) return false;
+    final i = _heardLog.indexWhere((t) => t.contains(p));
+    if (i < 0) return false;
+    _heardLog.removeRange(0, i + 1);
+    return true;
+  }
+
+  Future<void> _startVoice() async {
+    final s = app.voice;
+    final v = VoiceListener()
+      ..lang = s.lang
+      ..continuous = true
+      ..onHeard = (t, fin) {
+        if (!fin || t.trim().isEmpty) return;
+        _heardLog.add(VoiceParser.normalize(t));
+        if (_heardLog.length > 10) _heardLog.removeAt(0);
+        if (mounted) setState(() => _lastHeard = t);
+      };
+    _voice = v;
+    final err = await v.start();
+    if (err != null && mounted) setState(() => _status = err);
+  }
+
+  void _stopVoice() {
+    _voice?.stop();
+    _voice = null;
+  }
+
+  // ---- הרצה היברידית: בלוק → רובוט ----
+  void _robotMotor((double, double)? lr) {
+    _keepMotor?.cancel();
+    _motorLR = lr;
+    if (lr == null) {
+      app.m5.fastStop().catchError((_) {});
+      return;
+    }
+    app.m5.fastTank(lr.$1, lr.$2).catchError((_) {});
+    _keepMotor = Timer.periodic(const Duration(milliseconds: 1000), (_) {
+      final m = _motorLR;
+      if (m != null) app.m5.fastTank(m.$1, m.$2).catchError((_) {});
+    });
+  }
+
+  Future<void> _robotAction(Block b) async {
+    switch (b.type) {
+      case BlockType.stop:
+        _robotMotor(null);
+      case BlockType.motorOn:
+        _robotMotor(switch (b.motor) {
+          RobotCommand.forward => (1.0, 1.0),
+          RobotCommand.backward => (-1.0, -1.0),
+          RobotCommand.turnLeft => (-1.0, 1.0),
+          RobotCommand.turnRight => (1.0, -1.0),
+          RobotCommand.stop => null,
+        });
+      default:
+        _robotMotor(null);
+        await app.m5.runAndWait(BlockPython(app.m5.config).compile([b]));
+    }
+  }
 
   @override
   void initState() {
@@ -695,6 +795,8 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
   @override
   void dispose() {
     _runner?.cancel();
+    _stopVoice();
+    _keepMotor?.cancel();
     _loop?.cancel();
     if (widget.onRobot) app.m5.stop().catchError((_) {});
     super.dispose();
@@ -713,7 +815,7 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
   }
 
   Future<void> _start() async {
-    if (widget.onRobot) {
+    if (widget.onRobot && !usesVoice(widget.program.blocks)) {
       if (usesMotors(widget.program.blocks) && !app.m5.motionEnabled) {
         setState(() => _status = 'כדי שהרובוט ייסע — הפעילו "הרובוט האמיתי זז" במסך החיבור.');
         return;
@@ -734,9 +836,12 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
     setState(() {
       _runner = r;
       _running = true;
-      _status = 'רץ…';
+      _status = usesVoice(widget.program.blocks) ? '🎤 רץ ומקשיב…' : 'רץ…';
     });
+    if (usesVoice(widget.program.blocks)) await _startVoice();
     await r.run(widget.program.blocks);
+    _stopVoice();
+    if (_hybrid) _robotMotor(null);
     if (!mounted) return;
     setState(() {
       _running = false;
@@ -747,6 +852,8 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
 
   void _stop() {
     TonePlayer.stop();
+    _stopVoice();
+    _keepMotor?.cancel();
     _runner?.cancel();
     robot.stop();
     if (widget.onRobot) app.m5.stop().catchError((_) {});
@@ -767,6 +874,7 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
 
   @override
   Future<void> led(int code) async {
+    if (_hybrid) app.m5.fastLed(code).catchError((_) {});
     _led = code;
     final c = M5Repl.ledPalette.where((x) => x.code == code).firstOrNull;
     robot.lightColor = code == 0 ? 0xFF3A3F4B : (c?.argb ?? 0xFFFFFFFF);
@@ -774,6 +882,14 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
 
   @override
   Future<void> action(Block b) async {
+    if (_hybrid) {
+      try {
+        await _robotAction(b);
+      } catch (e) {
+        if (mounted) setState(() => _status = 'הרובוט: $e');
+      }
+      return;
+    }
     switch (b.type) {
       case BlockType.stop:
         robot.stop();
@@ -840,6 +956,7 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
 
   @override
   Future<void> drawing(LedDrawing d, double seconds) async {
+    if (_hybrid) app.m5.runProgram('import rcu\n${d.python(seconds)}\n').catchError((_) {});
     setState(() => _shownDrawing = d);
     await delay(Duration(milliseconds: (seconds * 1000).round()));
     if (mounted) setState(() => _shownDrawing = null);
@@ -847,6 +964,7 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
 
   @override
   Future<void> text(String t, bool scrolling, double seconds) async {
+    if (_hybrid) app.m5.showText(t, scrolling: scrolling, seconds: seconds).catchError((_) {});
     if (!HebrewDisplay.hasHebrew(t) || HebrewDisplay.validate(t) != null) {
       _flash('🔤 $t');
       await delay(const Duration(seconds: 1));
@@ -863,6 +981,7 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
 
   @override
   Future<void> melody(Melody m) async {
+    if (_hybrid) app.m5.playMelody(m.pythonLines()).catchError((_) {});
     try {
       await TonePlayer.play(m);
     } catch (_) {}
@@ -870,7 +989,27 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
   }
 
   @override
-  Future<double?> sensor(SensorKind k) async => switch (k) {
+  Future<double?> sensor(SensorKind k) async {
+    if (_hybrid) {
+      try {
+        final m = await app.m5.readSensors();
+        return m[switch (k) {
+          SensorKind.distance => 'dist',
+          SensorKind.tiltX => 'tilt0',
+          SensorKind.tiltY => 'tilt1',
+          SensorKind.color => 'color',
+          SensorKind.touchLeft => 'btnL',
+          SensorKind.touchRight => 'btnR',
+          SensorKind.touchExt => 'touch',
+        }];
+      } catch (_) {
+        return null;
+      }
+    }
+    return _simSensor(k);
+  }
+
+  double? _simSensor(SensorKind k) => switch (k) {
         SensorKind.distance => simDistance,
         SensorKind.tiltX => _tiltX,
         SensorKind.tiltY => _tiltY,
@@ -898,7 +1037,9 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
             margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(color: RK.navy2, borderRadius: BorderRadius.circular(14)),
-            child: Text(_current != null ? 'עכשיו: ${describe(_current!)}' : _status, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            child: Text(
+                '${_current != null ? 'עכשיו: ${describe(_current!)}' : _status}${_voice != null ? '\n🎤 שמעתי: ${_lastHeard.isEmpty ? '…' : '"$_lastHeard"'}' : ''}',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
           ),
           if (!widget.onRobot) ...[
             Expanded(

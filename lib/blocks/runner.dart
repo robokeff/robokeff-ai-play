@@ -16,6 +16,9 @@ abstract class BlockHost {
   /// טקסט על מסך הבקר (ברירת מחדל: ממתינים כזמן ההצגה).
   Future<void> text(String t, bool scrolling, double seconds) => delay(Duration(milliseconds: (seconds * 1000).round()));
 
+  /// 🎤 האם שמעו את [phrase] מאז הבדיקה הקודמת (ברירת מחדל: אין מיקרופון).
+  Future<bool> heard(String phrase) async => false;
+
   /// מנגינה (ברירת מחדל: רק ממתינים את אורך המנגינה).
   Future<void> melody(Melody m) => delay(Duration(milliseconds: (m.totalSeconds * 1000).round()));
 }
@@ -125,6 +128,13 @@ class BlockRunner {
           _guard();
           await host.delay(const Duration(milliseconds: 150));
         }
+      case BlockType.waitVoice:
+        while (!await host.heard(b.text)) {
+          _guard();
+          await host.delay(const Duration(milliseconds: 120));
+        }
+      case BlockType.ifVoice:
+        await _list(await host.heard(b.text) ? b.body : b.elseBody);
     }
   }
 
