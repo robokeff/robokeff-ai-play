@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'auth/cloud_sync.dart';
 import 'ui/errors_screen.dart';
 import 'diagnostics/error_journal.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -26,7 +27,10 @@ class AppState extends ChangeNotifier {
   GestureMapping mapping = GestureMapping.standard;
   final M5BleController m5 = M5BleController();
   Player? current;
-  AppState(this.pins);
+  AppState(this.pins) : cloud = CloudSync(pins);
+
+  /// סנכרון תלמידים בין מכשירים (לפי קוד מוסד).
+  final CloudSync cloud;
 
   void setMapping(GestureMapping m) {
     mapping = m;
@@ -272,6 +276,7 @@ Future<void> main() async {
       app.loadTheme();
     } catch (_) {}
     await app.pins.countAppOpen();
+    app.cloud.sync(); // מושך את התלמידים מהענן ברקע
     // יומן תקלות קבוע: שגיאות אפליקציה + בקר; תקלה חוזרת → הצעה לשלוח לשיפור
     ErrorJournal.init(app.pins.prefs, '');
     PackageInfo.fromPlatform().then((i) => ErrorJournal.version = '${i.version}+${i.buildNumber}').catchError((_) => ErrorJournal.version);

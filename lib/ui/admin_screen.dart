@@ -139,6 +139,43 @@ class _AdminScreenState extends State<AdminScreen> {
       appBar: AppBar(title: const Text('לוח ניהול')),
       body: SafeArea(
         child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.cloud_sync, size: 30),
+              title: Text('סנכרון בין מכשירים · קוד מוסד: ${app.cloud.org}', style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text('${app.cloud.status.isEmpty ? 'עוד לא סונכרן' : app.cloud.status}\nכל מכשיר עם אותו קוד מוסד רואה את אותם תלמידים ואת אותו קוד מנהל.'),
+              isThreeLine: true,
+              trailing: IconButton(
+                tooltip: 'סנכרון עכשיו',
+                icon: const Icon(Icons.sync),
+                onPressed: () async {
+                  await app.cloud.sync();
+                  if (mounted) setState(() {});
+                },
+              ),
+              onTap: () async {
+                final ctl = TextEditingController(text: app.cloud.org);
+                final v = await showDialog<String>(
+                  context: context,
+                  builder: (c) => AlertDialog(
+                    title: const Text('קוד מוסד'),
+                    content: Column(mainAxisSize: MainAxisSize.min, children: [
+                      const Text('מכשירים עם אותו קוד רואים את אותם תלמידים. לבית ספר אחר — קוד אחר (לפחות 3 תווים, באנגלית או מספרים).'),
+                      TextField(controller: ctl, autofocus: true, maxLength: 30),
+                    ]),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(c), child: const Text('ביטול')),
+                      FilledButton(onPressed: () => Navigator.pop(c, ctl.text.trim()), child: const Text('שמירה')),
+                    ],
+                  ),
+                );
+                if (v != null && RegExp(r'^[a-zA-Z0-9_-]{3,30}$').hasMatch(v)) {
+                  await app.cloud.setOrg(v);
+                  if (mounted) setState(() {});
+                }
+              },
+            ),
+          ),
           // מונים
           Row(children: [
             Expanded(child: _Stat('פתיחות', app.pins.appOpens)),

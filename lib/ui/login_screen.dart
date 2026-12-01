@@ -15,6 +15,31 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   String _q = '';
+  bool _syncing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    app.cloud.version.addListener(_refresh);
+    _sync();
+  }
+
+  @override
+  void dispose() {
+    app.cloud.version.removeListener(_refresh);
+    super.dispose();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _sync() async {
+    setState(() => _syncing = true);
+    await app.cloud.sync();
+    if (mounted) setState(() => _syncing = false);
+  }
+
   void _openPin(Player? p) {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => PinScreen(player: p))).then((_) {
       if (mounted) setState(() {});
@@ -35,7 +60,11 @@ class _LoginScreenState extends State<LoginScreen> {
     final players = _q.isEmpty ? all : all.where((p) => p.name.contains(_q)).toList();
     final wide = MediaQuery.sizeOf(context).width > 600;
     return Scaffold(
-      appBar: AppBar(title: const Text('כניסת תלמידים')),
+      appBar: AppBar(title: const Text('כניסת תלמידים'), actions: [
+        _syncing
+            ? const Padding(padding: EdgeInsets.all(16), child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)))
+            : IconButton(tooltip: 'רענון מהענן', onPressed: _sync, icon: const Icon(Icons.cloud_sync)),
+      ]),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
@@ -43,8 +72,14 @@ class _LoginScreenState extends State<LoginScreen> {
             const RobotAvatar(color: RK.blue, size: 64),
             const SizedBox(height: 10),
             const FittedBox(child: Text('מי משחק היום?', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800))),
-            Text(all.isEmpty ? 'עוד אין תלמידים. הירשמו, והמורה יאשר אתכם' : 'לוחצים על השם שלכם ומקישים את הקוד הסודי (4 ספרות)',
-                textAlign: TextAlign.center, style: TextStyle(fontSize: 16, color: RK.muted)),
+            Text(
+                all.isEmpty
+                    ? (_syncing ? 'טוענים את התלמידים מהענן…' : 'עוד אין תלמידים. הירשמו, והמורה יאשר אתכם')
+                    : 'לוחצים על השם שלכם ומקישים את הקוד הסודי (4 ספרות)',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 16, color: RK.muted)),
+            if (app.cloud.status.isNotEmpty)
+              Text('${app.cloud.status} · מוסד: ${app.cloud.org}', style: TextStyle(fontSize: 12, color: RK.muted)),
             const SizedBox(height: 12),
             if (all.length > 6)
               Padding(
