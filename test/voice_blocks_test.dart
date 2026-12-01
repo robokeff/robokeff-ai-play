@@ -10,7 +10,9 @@ class VoiceHost extends BlockHost {
   int polls = 0;
   VoiceHost(this.said);
   @override
-  Future<void> action(Block b) async => log.add(b.action.name);
+  Future<void> action(Block b) async {
+    if (b.type == BlockType.action) log.add(b.action.name);
+  }
   @override
   Future<void> led(int code) async {}
   @override
