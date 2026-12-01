@@ -11,7 +11,11 @@ class UpdateInfo {
   final String name;
   final String notes;
   final Uri apkUrl;
-  const UpdateInfo(this.build, this.name, this.notes, this.apkUrl);
+  final String abi;
+  const UpdateInfo(this.build, this.name, this.notes, this.apkUrl, [this.abi = 'arm64']);
+
+  /// קישור קבוע שתמיד מוריד את הגרסה האחרונה — גם אם נוצרה גרסה חדשה בין הבדיקה להורדה.
+  Uri get latestUrl => Uri.parse('https://github.com/${Updater.repo}/releases/latest/download/Aikeff-$abi.apk');
 }
 
 class Updater {
@@ -46,16 +50,18 @@ class Updater {
       if (remote == null || remote <= local) return null;
       final assets = (j['assets'] as List? ?? []).cast<Map<String, dynamic>>();
       final names = assets.map((a) => a['name'] as String).toList();
-      final pick = pickApk(names, Abi.current() == Abi.androidArm ? 'arm32' : 'arm64');
+      final abi = Abi.current() == Abi.androidArm ? 'arm32' : 'arm64';
+      final pick = pickApk(names, abi);
       if (pick == null) return null;
       final asset = assets.firstWhere((a) => a['name'] == pick);
       return UpdateInfo(remote, j['name'] as String? ?? 'גרסה $remote', j['body'] as String? ?? '',
-          Uri.parse(asset['browser_download_url'] as String));
+          Uri.parse(asset['browser_download_url'] as String), abi);
     } catch (_) {
       return null; // בלי אינטרנט — ממשיכים כרגיל
     }
   }
 
   /// פותח את ההורדה; Android מציג "להתקין?" בסיומה.
-  static Future<void> install(UpdateInfo u) => launchUrl(u.apkUrl, mode: LaunchMode.externalApplication);
+  /// מוריד תמיד את האחרונה (קישור latest) — לא גרסה ישנה שנבדקה לפני כמה דקות.
+  static Future<void> install(UpdateInfo u) => launchUrl(u.latestUrl, mode: LaunchMode.externalApplication);
 }

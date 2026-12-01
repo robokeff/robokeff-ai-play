@@ -347,6 +347,10 @@ Future<void> checkForUpdate(BuildContext context, {bool silent = false}) async {
   if (!silent) messenger.showSnackBar(const SnackBar(content: Text('בודקים עדכונים…'), duration: Duration(seconds: 1)));
   final u = await Updater.check();
   if (!context.mounted) return;
+  // כבר התחלנו להוריד עדכון ב-20 הדקות האחרונות — לא מציעים שוב (שלא יירדו כמה קבצים)
+  final prefs = app.pins.prefs;
+  final started = prefs.getInt('update_started_ms') ?? 0;
+  if (u != null && silent && DateTime.now().millisecondsSinceEpoch - started < 20 * 60 * 1000) return;
   if (u == null) {
     if (!silent) messenger.showSnackBar(const SnackBar(content: Text('יש לכם את הגרסה הכי חדשה ✓')));
     return;
@@ -355,14 +359,16 @@ Future<void> checkForUpdate(BuildContext context, {bool silent = false}) async {
     context: context,
     builder: (c) => AlertDialog(
       title: const Text('יש עדכון חדש!'),
-      content: SingleChildScrollView(child: Text('${u.name}\n\n${u.notes}'.trim())),
+      content: SingleChildScrollView(child: Text('${u.name}\n\n${u.notes}\n\nתמיד יורדת הגרסה האחרונה בלבד — קובץ אחד.'.trim())),
       actions: [
         TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('אחר כך')),
         FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('לעדכן עכשיו')),
       ],
     ),
   );
-  if (go == true) await Updater.install(u);
+  if (go != true) return;
+  await prefs.setInt('update_started_ms', DateTime.now().millisecondsSinceEpoch);
+  await Updater.install(u);
 }
 
 class _Counter extends StatelessWidget {
