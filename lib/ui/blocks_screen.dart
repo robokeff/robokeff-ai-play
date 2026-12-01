@@ -940,6 +940,28 @@ class BlockRunScreen extends StatefulWidget {
 
 class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
   final robot = VirtualRobot();
+
+  // עט: מסמן את המסלול של הרובוט במסך בצבע שבוחרים (null = עט מורם)
+  Color? _pen = const Color(0xFFE11D48);
+  final List<_Stroke> _trail = [];
+  static const _penColors = [Color(0xFFE11D48), Color(0xFF2563EB), Color(0xFF16A34A), Color(0xFFF59E0B), Color(0xFF7C3AED), Color(0xFF111827)];
+
+  void _penTick() {
+    final c = _pen;
+    if (c == null) return;
+    final p = Offset(robot.x, robot.y);
+    final last = _trail.isEmpty ? null : _trail.last;
+    if (last == null || last.color != c) {
+      _trail.add(_Stroke(c, [p]));
+    } else if ((last.pts.last - p).distance > 0.002) {
+      last.pts.add(p);
+    }
+  }
+
+  void _setPen(Color? c) => setState(() {
+        _pen = c;
+        if (c != null) _trail.add(_Stroke(c, [Offset(robot.x, robot.y)]));
+      });
   Timer? _loop;
   DateTime _last = DateTime.now();
   BlockRunner? _runner;
@@ -954,6 +976,7 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
   bool _touchL = false, _touchR = false;
   // 🎤 פקודות קוליות בתוכנית: הטלפון מקשיב
   VoiceListener? _voice;
+  bool _micOn = false;
   final List<String> _heardLog = [];
   String _lastHeard = '';
   // תוכנית עם קול + רובוט אמיתי: רצה מהטלפון ושולחת כל בלוק לרובוט
@@ -976,6 +999,10 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
     final v = VoiceListener()
       ..lang = s.lang
       ..continuous = true
+      ..onStatus = (st) {
+        if (!mounted) return;
+        setState(() => _micOn = st == 'listening' ? true : (st == 'off' ? false : _micOn));
+      }
       ..onHeard = (t, fin) {
         if (!fin || t.trim().isEmpty) return;
         _heardLog.add(VoiceParser.normalize(t));
@@ -1032,6 +1059,7 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
       final now = DateTime.now();
       robot.step(now.difference(_last), now: now);
       _last = now;
+      _penTick();
       if (mounted) setState(() {});
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => _start());
@@ -1289,7 +1317,7 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(color: RK.navy2, borderRadius: BorderRadius.circular(14)),
             child: Text(
-                '${_current != null ? 'עכשיו: ${describe(_current!)}' : _status}${_voice != null ? '\n🎤 שמעתי: ${_lastHeard.isEmpty ? '…' : '"$_lastHeard"'}' : ''}',
+                '${_current != null ? 'עכשיו: ${describe(_current!)}' : _status}${_voice != null ? '\n${_micOn ? '🎤 המיקרופון פתוח' : '🎙️ פותחים מיקרופון…'} · שמעתי: ${_lastHeard.isEmpty ? '…' : '"$_lastHeard"'}' : ''}',
                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
           ),
           if (!widget.onRobot) ...[
@@ -1299,7 +1327,47 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
                 clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(color: RK.cream, borderRadius: BorderRadius.circular(22)),
                 child: Stack(children: [
-                  Positioned.fill(child: CustomPaint(painter: _SimPainter(robot, _led))),
+                  Positioned.fill(child: CustomPaint(painter: _SimPainter(robot, _led, _trail))),
+                  // בחירת צבע העט / עט מורם / ניקוי המסלול
+                  Positioned(
+                    left: 8,
+                    right: 8,
+                    bottom: 8,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                      decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(14)),
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(children: [
+                          const Text('✏️', style: TextStyle(fontSize: 20)),
+                          for (final c in _penColors)
+                            GestureDetector(
+                              onTap: () => _setPen(c),
+                              child: Container(
+                                margin: const EdgeInsets.symmetric(horizontal: 4),
+                                width: 30,
+                                height: 30,
+                                decoration: BoxDecoration(
+                                  color: c,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: _pen == c ? Colors.black : Colors.white, width: _pen == c ? 3 : 2),
+                                ),
+                              ),
+                            ),
+                          IconButton(
+                            tooltip: 'להרים את העט',
+                            onPressed: () => _setPen(null),
+                            icon: Icon(Icons.edit_off, color: _pen == null ? Colors.black : Colors.black45),
+                          ),
+                          IconButton(
+                            tooltip: 'ניקוי המסלול',
+                            onPressed: () => setState(_trail.clear),
+                            icon: const Icon(Icons.cleaning_services, color: Colors.black54),
+                          ),
+                        ]),
+                      ),
+                    ),
+                  ),
                   Positioned(
                     left: 10,
                     top: 10,
@@ -1433,10 +1501,18 @@ class _TouchPad extends StatelessWidget {
       );
 }
 
+/// קו אחד של העט: צבע ונקודות (במידות יחסיות 0..1 של המגרש).
+class _Stroke {
+  final Color color;
+  final List<Offset> pts;
+  _Stroke(this.color, this.pts);
+}
+
 class _SimPainter extends CustomPainter {
   final VirtualRobot robot;
   final int led;
-  _SimPainter(this.robot, this.led);
+  final List<_Stroke> trail;
+  _SimPainter(this.robot, this.led, [this.trail = const []]);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1451,6 +1527,22 @@ class _SimPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 4;
     canvas.drawRect(Rect.fromLTWH(size.width * 0.05, size.height * 0.05, size.width * 0.9, size.height * 0.9), wall);
+    // המסלול שהעט סימן
+    for (final st in trail) {
+      if (st.pts.length < 2) continue;
+      final path = Path()..moveTo(st.pts.first.dx * size.width, st.pts.first.dy * size.height);
+      for (final p in st.pts.skip(1)) {
+        path.lineTo(p.dx * size.width, p.dy * size.height);
+      }
+      canvas.drawPath(
+          path,
+          Paint()
+            ..color = st.color
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 5
+            ..strokeCap = StrokeCap.round
+            ..strokeJoin = StrokeJoin.round);
+    }
     canvas.save();
     canvas.translate(robot.x * size.width, robot.y * size.height);
     canvas.rotate(robot.heading);
