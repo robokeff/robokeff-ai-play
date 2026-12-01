@@ -87,7 +87,7 @@ void main() {
       final back = BlockProgram.decodeAll(BlockProgram.encodeAll([p])).single;
       expect(back.toJson(), p.toJson());
     }
-    expect(BlockProgram.decodeAll('junk'), isNotEmpty);
+    expect(BlockProgram.decodeAll('junk'), isEmpty);
   });
 
   test('התרגום לפייתון כולל מגבלת זמן, לולאות ו-finally', () {

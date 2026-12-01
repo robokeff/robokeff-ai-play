@@ -959,6 +959,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
   }
 
   void _joyRelease() {
+    if (_latch != null) setState(() => _latch = null);
     _joyV = Offset.zero;
     robot.stop();
     human.stand();
@@ -976,25 +977,25 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
         final btn = (wide ? math.min(w * 0.13, h * 0.28) : math.min((w - 40) / 3.2, h * (compact ? 0.30 : 0.17))).clamp(60.0, 140.0).toDouble();
         final joy = (wide ? math.min(w * 0.32, h * 0.8) : math.min(w * 0.6, h * (compact ? 0.9 : 0.38))).clamp(150.0, 320.0).toDouble();
         final dpad = Column(mainAxisSize: MainAxisSize.min, children: [
-          _HoldBtn(Icons.arrow_upward, size: btn, onDown: () => _press(const Offset(0, 1)), onUp: _joyRelease),
+          _HoldBtn(Icons.arrow_upward, size: btn, latched: _latch == const Offset(0, 1), onDown: () => _latchGo(const Offset(0, 1)), onUp: () {}),
           SizedBox(height: btn * 0.08),
           Row(mainAxisSize: MainAxisSize.min, children: [
-            _HoldBtn(Icons.turn_left, size: btn, onDown: () => _press(const Offset(-1, 0)), onUp: _joyRelease),
+            _HoldBtn(Icons.turn_left, size: btn, onDown: () => _press(const Offset(-1, 0)), onUp: _turnUp),
             SizedBox(width: btn * 0.08),
             SizedBox(
               width: btn,
               height: btn,
               child: FilledButton(
                 style: FilledButton.styleFrom(backgroundColor: RK.red, padding: EdgeInsets.zero, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(btn * 0.25))),
-                onPressed: _emergencyStop,
+                onPressed: _remoteStop,
                 child: FittedBox(child: Padding(padding: const EdgeInsets.all(6), child: Text(_emergency ? 'שחרור' : 'עצור', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)))),
               ),
             ),
             SizedBox(width: btn * 0.08),
-            _HoldBtn(Icons.turn_right, size: btn, onDown: () => _press(const Offset(1, 0)), onUp: _joyRelease),
+            _HoldBtn(Icons.turn_right, size: btn, onDown: () => _press(const Offset(1, 0)), onUp: _turnUp),
           ]),
           SizedBox(height: btn * 0.08),
-          _HoldBtn(Icons.arrow_downward, size: btn, onDown: () => _press(const Offset(0, -1)), onUp: _joyRelease),
+          _HoldBtn(Icons.arrow_downward, size: btn, latched: _latch == const Offset(0, -1), onDown: () => _latchGo(const Offset(0, -1)), onUp: () {}),
         ]);
         final extras = Row(mainAxisSize: MainAxisSize.min, children: [
           SizedBox(width: btn * 1.5, height: btn * 0.75, child: _JoyBtn('🔔', 'צפצוף', onTap: _beep)),
@@ -1047,6 +1048,29 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
   // ---- כפתורי השלט ----
   int _ledIdx = 0;
   static const _ledCycle = [1, 2, 3, 4, 6, 5, 7, 0];
+
+  /// חץ למעלה/למטה: נוסע ברציפות עד שלוחצים "עצור" (לא צריך להחזיק).
+  Offset? _latch;
+  void _latchGo(Offset dir) {
+    if (_emergency) setState(() => _emergency = false);
+    setState(() => _latch = dir);
+    _press(dir);
+  }
+
+  /// שחרור כפתור פנייה: אם נסענו ברציפות — ממשיכים באותו כיוון, אחרת עוצרים.
+  void _turnUp() => _latch != null ? _press(_latch!) : _joyRelease();
+
+  /// "עצור" בשלט: עוצר תמיד. אם הרובוט כבר עומד — מצב חירום (כמו קודם).
+  void _remoteStop() {
+    final moving = _latch != null || _joyV != Offset.zero;
+    setState(() => _latch = null);
+    if (moving && !_emergency) {
+      _joyRelease();
+      _toast2('✋');
+    } else {
+      _emergencyStop();
+    }
+  }
 
   void _press(Offset dir) {
     _joySent = DateTime.fromMillisecondsSinceEpoch(0); // לשלוח מיד
@@ -1968,7 +1992,8 @@ class _HoldBtn extends StatefulWidget {
   final IconData icon;
   final VoidCallback onDown, onUp;
   final double size;
-  const _HoldBtn(this.icon, {required this.onDown, required this.onUp, this.size = 64});
+  final bool latched; // נוסע ברציפות — הכפתור נשאר מודגש
+  const _HoldBtn(this.icon, {required this.onDown, required this.onUp, this.size = 64, this.latched = false});
   @override
   State<_HoldBtn> createState() => _HoldBtnState();
 }
@@ -1995,7 +2020,7 @@ class _HoldBtnState extends State<_HoldBtn> {
           width: widget.size,
           height: widget.size,
           decoration: BoxDecoration(
-            color: _down ? RK.orange : RK.blue,
+            color: _down || widget.latched ? RK.orange : RK.blue,
             borderRadius: BorderRadius.circular(widget.size * 0.25),
             boxShadow: _down ? null : const [BoxShadow(color: Colors.black26, blurRadius: 6, offset: Offset(0, 3))],
           ),

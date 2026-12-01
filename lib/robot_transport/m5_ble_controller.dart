@@ -337,7 +337,16 @@ class M5BleController extends RobotController {
   }
 
   /// כתיבה אחת (עד 20 בייטים).
-  Future<void> _send(List<int> bytes) async {
+  /// כל הכתיבות לבקר עוברות בתור אחד — שתי כתיבות במקביל באנדרואיד גורמות ל-GATT error ולניתוק.
+  Future<void> _wq = Future.value();
+  Future<void> _send(List<int> bytes) => _queued(() => _sendNow(bytes));
+  Future<void> _queued(Future<void> Function() job) {
+    final f = _wq.then((_) => job());
+    _wq = f.catchError((_) {});
+    return f;
+  }
+
+  Future<void> _sendNow(List<int> bytes) async {
     final c = _char;
     if (c == null) throw Exception('אין חיבור');
     // בלי לחכות לאישור על כל חבילה (כשהבקר תומך) — העלאה מהירה פי כמה. BUSY → ניסיון חוזר למטה.
@@ -545,7 +554,14 @@ class M5BleController extends RobotController {
   bool get fastMode => _driverActive && _driverReady;
 
   /// מפעיל את תוכנית הנהיגה (פעם אחת). מחזיר true אם השלט המהיר פעיל.
-  Future<bool> ensureDriver() async {
+  Future<bool>? _driverStarting;
+  Future<bool> ensureDriver() {
+    if (fastMode) return Future.value(true);
+    // כמה לחיצות מהירות — מפעילים את תוכנית הנהיגה פעם אחת בלבד (לא כמה העלאות במקביל)
+    return _driverStarting ??= _startDriver().whenComplete(() => _driverStarting = null);
+  }
+
+  Future<bool> _startDriver() async {
     if (fastMode) return true;
     if (driverUnsupported || _char == null) return false;
     _requireMotion();
@@ -573,10 +589,23 @@ class M5BleController extends RobotController {
   }
 
   /// שולח שורה לתוכנית הנהיגה. בודק שהבקר עונה ("K"); אם לא — חוזרים לשיטה הרגילה.
+  String? _dPending; // פקודת נהיגה שממתינה בתור — שולחים רק את האחרונה
   Future<void> _drv(String line) async {
     final before = _driverAcks;
     lastMotion = DateTime.now();
-    await _send('$line\n'.codeUnits);
+    if (line.startsWith('D,')) {
+      final queued = _dPending != null;
+      _dPending = line;
+      if (queued) return; // כבר בתור — תישלח הגרסה העדכנית
+      await _queued(() async {
+        final l = _dPending;
+        _dPending = null;
+        if (l != null) await _sendNow('$l\n'.codeUnits);
+      });
+    } else {
+      _dPending = null; // עצירה מבטלת נסיעה שעוד לא נשלחה
+      await _send('$line\n'.codeUnits);
+    }
     Future.delayed(const Duration(milliseconds: 800), () {
       if (!_driverActive) return;
       if (_driverAcks == before) {
