@@ -400,10 +400,11 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
   }
 
   /// מריץ רצף פעולות שהילד בחר (כלל ברמה 1 או 2) על הדמות/הרכב ועל M5.
-  Future<void> _runActions(List<RobotAction> acts, String sign) async {
+  Future<void> _runActions(List<RobotAction> acts, String sign, {bool preempt = false}) async {
     if (_emergency || acts.isEmpty) return;
     _cancelNonStop(); // פעולה חדשה מחליפה נסיעה בלי הגבלה
-    if (_programRunning) return;
+    // פקודה קולית מחליפה את מה שרץ (הבקר קוטע את התוכנית הקודמת) — לא מתעלמים ממנה
+    if (_programRunning && !preempt) return;
     // רצף שמתחיל ב"בלי הגבלה" — פשוט נוסעים עד עצירה
     if (nonStopActions.containsKey(acts.first)) {
       _startNonStop(nonStopActions[acts.first]!);
@@ -498,9 +499,10 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
       _startNonStop(thenNonStop);
       return;
     }
+    if (token != _programToken) return; // פקודה חדשה החליפה אותנו — היא תסיים בעצמה
     robot.stop();
     human.stand();
-    if (perStep && token == _programToken) _sendToM5(RobotCommand.stop);
+    if (perStep) _sendToM5(RobotCommand.stop);
     if (mounted) setState(() => _programRunning = false);
   }
 
@@ -1165,7 +1167,8 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     _lastVoice = key;
     Future.delayed(const Duration(seconds: 2), () => _lastVoice = null);
     _toast2('🎤 ${c.label}');
-    if (s.speakBack && _m5 && c.kind != VoiceKind.text) {
+    // הצגת המילה במסך הבקר — רק כשאין תנועה אחריה (תוכנית נוספת מעכבת את התנועה)
+    if (s.speakBack && _m5 && (c.kind == VoiceKind.stop || c.kind == VoiceKind.melody)) {
       app.m5.showText(c.kind == VoiceKind.action ? actionInfo[c.action]!.name : (c.kind == VoiceKind.stop ? 'עצור' : '♪'), seconds: 0.25).catchError((_) {});
     }
     switch (c.kind) {
@@ -1173,11 +1176,11 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
         TonePlayer.stop();
         _stopAll();
       case VoiceKind.action:
-        if (_emergency) return;
-        _runActions(List.filled(c.times, c.action!), 'קול');
+        if (_emergency) return _toast2('✋ מצב עצירה — לוחצים "שחרור" כדי שהרובוט יזוז');
+        _runActions(List.filled(c.times, c.action!), 'קול', preempt: true);
       case VoiceKind.sequence:
-        if (_emergency) return;
-        _runActions(c.actions, c.text);
+        if (_emergency) return _toast2('✋ מצב עצירה — לוחצים "שחרור" כדי שהרובוט יזוז');
+        _runActions(c.actions, c.text, preempt: true);
       case VoiceKind.led:
         final col = M5Repl.ledPalette.where((x) => x.code == c.led).firstOrNull;
         setState(() => _robotColor = c.led == 0 ? const Color(0xFF3A3F4B) : Color(col?.argb ?? 0xFFFFFFFF));

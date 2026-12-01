@@ -54,8 +54,8 @@ class BlockPython {
     }
     for (final b in bs) {
       switch (b.type) {
-        case BlockType.action when preciseTurns.containsKey(b.action):
-          out.writeln('$pad${M5Motion.turnCall(cfg, preciseTurns[b.action]!)}');
+        case BlockType.action when blockTurns.containsKey(b.action):
+          out.writeln('$pad${M5Motion.turnCall(cfg, blockTurns[b.action]!)}');
         case BlockType.action when b.action == RobotAction.straightSync:
           out.writeln('$pad${M5Motion.driveSecondsCall(cfg, 2)}');
         case BlockType.turnDeg:

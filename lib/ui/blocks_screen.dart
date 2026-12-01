@@ -678,8 +678,8 @@ class _Palette extends StatelessWidget {
             for (final a in RobotAction.values.where((a) => a != RobotAction.beep)) Block(BlockType.action, action: a),
             Block(BlockType.motorOn, motor: RobotCommand.forward),
             Block(BlockType.motorOn, motor: RobotCommand.backward),
-            Block(BlockType.motorOn, motor: RobotCommand.turnLeft),
-            Block(BlockType.motorOn, motor: RobotCommand.turnRight),
+            Block(BlockType.turnDeg, motor: RobotCommand.turnRight, value: 90),
+            Block(BlockType.turnDeg, motor: RobotCommand.turnLeft, value: 90),
             Block(BlockType.stop),
           ]),
           group('🎤 פקודות קוליות', [
@@ -1155,6 +1155,12 @@ class _BlockRunScreenState extends State<BlockRunScreen> implements BlockHost {
           case RobotCommand.stop:
             robot.stop();
         }
+      case BlockType.action when blockTurns.containsKey(b.action):
+        final deg = blockTurns[b.action]!;
+        final d = Duration(milliseconds: (deg.abs() * math.pi / 180 / 2.2 * 1000).round());
+        robot.turn(deg < 0 ? -1 : 1, maxDuration: d);
+        await delay(d);
+        robot.stop();
       case BlockType.turnDeg:
         final d = Duration(milliseconds: (b.value.abs() * math.pi / 180 / 2.2 * 1000).round());
         robot.turn(b.motor == RobotCommand.turnLeft ? -1 : 1, maxDuration: d);

@@ -39,6 +39,9 @@ const actionInfo = <RobotAction, ActionInfo>{
 /// פניות מדויקות במעלות (חיובי = ימינה). ברובוט — לפי המקודדים והמידות שהוגדרו.
 const preciseTurns = {RobotAction.left90: -90.0, RobotAction.right90: 90.0, RobotAction.left45: -45.0, RobotAction.right45: 45.0};
 
+/// בתוכניות בלוקים גם "ימינה"/"שמאלה" הרגילים = פנייה של 90° לפי קוטר הגלגל והמרחק בין הגלגלים.
+const blockTurns = {...preciseTurns, RobotAction.left: -90.0, RobotAction.right: 90.0};
+
 /// נסיעה בלי הגבלת זמן — ממשיכה עד שמגיעה פקודת עצירה.
 const nonStopActions = {RobotAction.forwardNonStop: RobotCommand.forward, RobotAction.backwardNonStop: RobotCommand.backward};
 

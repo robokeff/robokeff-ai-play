@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:robokeff_ai_play/blocks/blocks.dart';
 import 'package:robokeff_ai_play/blocks/python.dart';
 import 'package:robokeff_ai_play/blocks/course.dart';
+import 'package:robokeff_ai_play/game_engine/actions.dart';
 import 'package:robokeff_ai_play/m5_protocol/m5_repl.dart';
 
 void main() {
@@ -18,6 +19,11 @@ void main() {
       final code = BlockPython(M5MotorConfig()).compile(l.program().blocks);
       expect(code, isNotEmpty, reason: l.title);
     }
+  });
+
+  test('בבלוקים ימינה/שמאלה = פנייה מחושבת במעלות', () {
+    final code = BlockPython(M5MotorConfig()).compile([Block(BlockType.action, action: RobotAction.right)]);
+    expect(code, contains('_rk_turn'));
   });
 
   test('משתמש חדש מתחיל בלי תוכניות', () {

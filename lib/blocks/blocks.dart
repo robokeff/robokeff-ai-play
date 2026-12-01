@@ -199,7 +199,7 @@ bool usesPrecise(List<Block> bs) => bs.any((b) =>
     b.type == BlockType.driveCm ||
     b.type == BlockType.driveSync ||
     b.type == BlockType.motorDeg ||
-    (b.type == BlockType.action && (preciseTurns.containsKey(b.action) || b.action == RobotAction.straightSync)) ||
+    (b.type == BlockType.action && (blockTurns.containsKey(b.action) || b.action == RobotAction.straightSync)) ||
     usesPrecise(b.body) ||
     usesPrecise(b.elseBody));
 

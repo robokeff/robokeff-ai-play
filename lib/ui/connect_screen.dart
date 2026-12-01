@@ -54,6 +54,65 @@ class _ConnectScreenState extends State<ConnectScreen> {
     _sub = app.m5.status.listen((_) {
       if (mounted) setState(() {});
     });
+    // נכנסים למסך — מתחברים לבד לבקר האחרון של המכשיר הזה
+    if (app.m5.lastDeviceId != null && !app.m5.isConnected) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_busy) _reconnect();
+      });
+    }
+  }
+
+  /// אחרי חיבור: חלון הגדרת הרובוט (מידות, כיוונים, מהירות). אפשר לבטל לבקר מסוים.
+  Future<void> _afterConnect() async {
+    if (!mounted || !app.m5.isConnected) return;
+    final id = app.m5.lastDeviceId ?? '';
+    final key = 'm5_setup_skip_$id';
+    if (app.pins.prefs.getBool(key) ?? false) return;
+    var skip = false;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => SafeArea(
+          child: SizedBox(
+            height: MediaQuery.sizeOf(c).height * 0.85,
+            child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
+              Text('🤖 הגדרת הרובוט — ${app.m5.lastDeviceName ?? 'M5'}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 4),
+              Text('בודקים מהירות, כיוונים, קוטר גלגל ומרחק בין הגלגלים — לפיהם מחושבות הפניות במעלות.',
+                  style: TextStyle(color: RK.muted, fontSize: 15, height: 1.4)),
+              const SizedBox(height: 10),
+              M5DriveSettings(onChanged: () => set(() {})),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: skip,
+                onChanged: (v) => set(() => skip = v ?? false),
+                title: const Text('לא להציג שוב בבקר הזה'),
+              ),
+              FilledButton(onPressed: () => Navigator.pop(c), child: const Text('סיום')),
+            ]),
+          ),
+        ),
+      ),
+    );
+    if (skip) await app.pins.prefs.setBool(key, true);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _connectId(String id) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      if (!await _permissions()) throw Exception('צריך אישור Bluetooth כדי להתחבר לרובוט');
+      await app.m5.connectTo(BluetoothDevice.fromId(id));
+    } catch (e) {
+      _error = '${e.toString().replaceFirst('Exception: ', '')}\nאפשר גם "חיפוש בקר".';
+    }
+    if (mounted) setState(() => _busy = false);
+    await _afterConnect();
   }
 
   @override
@@ -96,6 +155,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       _error = '${e.toString().replaceFirst('Exception: ', '')}\nאפשר גם "חיפוש בקר".';
     }
     if (mounted) setState(() => _busy = false);
+    await _afterConnect();
   }
 
   Future<void> _connect(ScanResult r) async {
@@ -109,6 +169,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       _error = e.toString().replaceFirst('Exception: ', '');
     }
     if (mounted) setState(() => _busy = false);
+    await _afterConnect();
   }
 
   @override
@@ -156,6 +217,15 @@ class _ConnectScreenState extends State<ConnectScreen> {
               ),
               const SizedBox(height: 8),
             ],
+            for (final r in app.recentM5.skip(1))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: OutlinedButton.icon(
+                  onPressed: _busy ? null : () => _connectId(r.$1),
+                  icon: const Icon(Icons.history),
+                  label: Text('בקר קודם: ${r.$2}'),
+                ),
+              ),
             FilledButton.icon(
               onPressed: _busy ? null : () => _scan(),
               icon: const Icon(Icons.bluetooth_searching),
@@ -180,7 +250,17 @@ class _ConnectScreenState extends State<ConnectScreen> {
             const SizedBox(height: 10),
             OutlinedButton(onPressed: () => app.m5.disconnect(), child: const Text('ניתוק')),
             const SizedBox(height: 20),
-            const Text('הגדרות נסיעה', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+            Row(children: [
+              const Expanded(child: Text('הגדרות נסיעה', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
+              TextButton.icon(
+                onPressed: () async {
+                  await app.pins.prefs.remove('m5_setup_skip_${app.m5.lastDeviceId}');
+                  await _afterConnect();
+                },
+                icon: const Icon(Icons.tune),
+                label: const Text('חלון הגדרה'),
+              ),
+            ]),
             const SizedBox(height: 6),
             M5DriveSettings(onChanged: () => setState(() {})),
             const SizedBox(height: 12),

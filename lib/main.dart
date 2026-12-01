@@ -39,6 +39,12 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// הבקרים שהתחברו לאחרונה במכשיר הזה: (מזהה, שם), האחרון ראשון.
+  List<(String, String)> get recentM5 => [
+        for (final s in pins.prefs.getStringList('m5_recent_v1') ?? const <String>[])
+          if (s.contains('|')) (s.substring(0, s.indexOf('|')), s.substring(s.indexOf('|') + 1)),
+      ];
+
   /// הגדרות רובוט M5 נשמרות במכשיר. תנועה פיזית תמיד מתחילה כבויה.
   void loadM5() {
     final raw = pins.prefs.getString('m5_config_v2');
@@ -48,6 +54,9 @@ class AppState extends ChangeNotifier {
     m5.onRemember = (id, name) {
       pins.prefs.setString('m5_last_id_v1', id);
       pins.prefs.setString('m5_last_name_v1', name);
+      // הבקרים האחרונים במכשיר הזה (כל מכשיר זוכר את שלו)
+      final list = recentM5.where((e) => e.$1 != id).toList()..insert(0, (id, name));
+      pins.prefs.setStringList('m5_recent_v1', [for (final e in list.take(4)) '${e.$1}|${e.$2}']);
     };
     final ports = pins.prefs.getString('m5_ports_v1');
     if (ports != null) M5Ports.fromJson(jsonDecode(ports) as Map<String, dynamic>);
