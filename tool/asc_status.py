@@ -5,6 +5,15 @@ kid, iss, key = os.environ['ASC_KEY_ID'], os.environ['ASC_ISSUER_ID'], os.enviro
 tok = jwt.encode({'iss': iss, 'iat': int(time.time()), 'exp': int(time.time()) + 900, 'aud': 'appstoreconnect-v1'},
                  key, algorithm='ES256', headers={'kid': kid, 'typ': 'JWT'})
 
+def post(path, body):
+    req = urllib.request.Request('https://api.appstoreconnect.apple.com' + path, data=json.dumps(body).encode(), method='POST',
+                                 headers={'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json'})
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        print('HTTP', e.code, path, e.read().decode()[:600]); return e.code
+
 def get(path):
     req = urllib.request.Request('https://api.appstoreconnect.apple.com' + path, headers={'Authorization': 'Bearer ' + tok})
     try:
@@ -28,6 +37,10 @@ for a in apps.get('data', []):
         at = x['attributes']
         print('group', at.get('name'), 'internal' if at.get('isInternalGroup') else 'external',
               'publicLink:', at.get('publicLinkEnabled'), at.get('publicLink'))
+        # הגרסה החדשה ביותר שעברה עיבוד — לכל קבוצה פנימית (כך היא מגיעה לאייפונים של הצוות)
+        newest = next((y for y in b.get('data', []) if y['attributes'].get('processingState') == 'VALID'), None)
+        if newest and at.get('isInternalGroup'):
+            print('   add build', newest['attributes']['version'], '->', post(f"/v1/betaGroups/{x['id']}/relationships/builds", {'data': [{'type': 'builds', 'id': newest['id']}]}))
         bb = get(f"/v1/betaGroups/{x['id']}/builds?limit=5")
         tt = get(f"/v1/betaGroups/{x['id']}/betaTesters?limit=50")
         print('   builds:', [y['attributes'].get('version') for y in bb.get('data', [])], 'testers:', len(tt.get('data', [])))
