@@ -1,0 +1,25 @@
+"""מצב הגרסאות של Aikeff ב-App Store Connect (עיבוד, TestFlight) — לאבחון."""
+import os, time, json, urllib.request, jwt
+
+kid, iss, key = os.environ['ASC_KEY_ID'], os.environ['ASC_ISSUER_ID'], os.environ['ASC_KEY_P8']
+tok = jwt.encode({'iss': iss, 'iat': int(time.time()), 'exp': int(time.time()) + 900, 'aud': 'appstoreconnect-v1'},
+                 key, algorithm='ES256', headers={'kid': kid, 'typ': 'JWT'})
+
+def get(path):
+    req = urllib.request.Request('https://api.appstoreconnect.apple.com' + path, headers={'Authorization': 'Bearer ' + tok})
+    try:
+        with urllib.request.urlopen(req) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        print('HTTP', e.code, path, e.read().decode()[:600]); return {}
+
+apps = get('/v1/apps?filter[bundleId]=il.co.robokeff.robokeffAiPlay')
+print('apps:', [(a['id'], a['attributes']['name'], a['attributes']['bundleId']) for a in apps.get('data', [])])
+for a in apps.get('data', []):
+    b = get(f"/v1/builds?filter[app]={a['id']}&sort=-uploadedDate&limit=5&include=buildBetaDetail")
+    inc = {i['id']: i['attributes'] for i in b.get('included', [])}
+    for x in b.get('data', []):
+        at = x['attributes']
+        det = inc.get(x['relationships']['buildBetaDetail']['data']['id'], {}) if x['relationships'].get('buildBetaDetail', {}).get('data') else {}
+        print('build', at.get('version'), at.get('processingState'), at.get('uploadedDate'), 'expired' if at.get('expired') else '',
+              'internal:', det.get('internalBuildState'), 'external:', det.get('externalBuildState'))
