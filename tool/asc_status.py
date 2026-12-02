@@ -23,3 +23,13 @@ for a in apps.get('data', []):
         det = inc.get(x['relationships']['buildBetaDetail']['data']['id'], {}) if x['relationships'].get('buildBetaDetail', {}).get('data') else {}
         print('build', at.get('version'), at.get('processingState'), at.get('uploadedDate'), 'expired' if at.get('expired') else '',
               'internal:', det.get('internalBuildState'), 'external:', det.get('externalBuildState'))
+    g = get(f"/v1/apps/{a['id']}/betaGroups?limit=20")
+    for x in g.get('data', []):
+        at = x['attributes']
+        print('group', at.get('name'), 'internal' if at.get('isInternalGroup') else 'external',
+              'publicLink:', at.get('publicLinkEnabled'), at.get('publicLink'))
+        bb = get(f"/v1/betaGroups/{x['id']}/builds?limit=5")
+        tt = get(f"/v1/betaGroups/{x['id']}/betaTesters?limit=50")
+        print('   builds:', [y['attributes'].get('version') for y in bb.get('data', [])], 'testers:', len(tt.get('data', [])))
+    sub = get(f"/v1/betaAppReviewSubmissions?filter[build]={b['data'][0]['id']}") if b.get('data') else {}
+    print('review:', [s['attributes'].get('betaReviewState') for s in sub.get('data', [])])
