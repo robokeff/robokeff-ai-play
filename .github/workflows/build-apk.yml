@@ -130,8 +130,13 @@ jobs:
         run: grep -q APP_ALIVE result.txt
 
   ios:
-    # בנייה לאייפון — בודקת שהקוד מתקמפל ל-iOS (בלי חתימה; העלאה ל-TestFlight תתווסף עם מפתחות Apple)
+    # אייפון: אם יש מפתחות Apple בסודות — חותם ומעלה ל-TestFlight. אחרת בנייה בלי חתימה (בדיקת קומפילציה).
     runs-on: macos-latest
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
     steps:
       - uses: actions/checkout@v5
 
@@ -139,6 +144,16 @@ jobs:
         with:
           channel: stable
           cache: true
+
+      - name: Apple secrets present?
+        id: apple
+        run: |
+          miss=""
+          [ -z "$ASC_KEY_ID" ] && miss="$miss ASC_KEY_ID"
+          [ -z "$ASC_ISSUER_ID" ] && miss="$miss ASC_ISSUER_ID"
+          [ -z "$ASC_KEY_P8" ] && miss="$miss ASC_KEY_P8"
+          [ -z "$APPLE_TEAM_ID" ] && miss="$miss APPLE_TEAM_ID"
+          if [ -n "$miss" ]; then echo "::warning::חסרים סודות Apple:$miss — בונים בלי חתימה"; echo "ok=false" >> $GITHUB_OUTPUT; else echo "ok=true" >> $GITHUB_OUTPUT; fi
 
       - name: Create iOS platform files
         run: |
@@ -151,16 +166,32 @@ jobs:
       - run: flutter pub get
 
       - name: Build iOS (unsigned)
+        if: steps.apple.outputs.ok != 'true'
         run: flutter build ios --release --no-codesign --build-number=${{ github.run_number }} --build-name=0.1.${{ github.run_number }}
 
-      - name: Package
+      - name: Archive, sign and upload to TestFlight
+        if: steps.apple.outputs.ok == 'true'
         run: |
-          cd build/ios/iphoneos
-          zip -qr ../../../Aikeff-ios-unsigned.zip Runner.app
-          ls -la ../../../Aikeff-ios-unsigned.zip
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Aikeff-ios-unsigned
-          path: Aikeff-ios-unsigned.zip
-          retention-days: 7
+          set -eo pipefail
+          flutter build ios --release --config-only --build-number=${{ github.run_number }} --build-name=0.1.${{ github.run_number }}
+          mkdir -p "$HOME/private_keys"
+          KEY="$HOME/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$KEY"
+          AUTH="-allowProvisioningUpdates -authenticationKeyPath $KEY -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID"
+          xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath build/Runner.xcarchive archive $AUTH | tail -40
+          cat > ExportOptions.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath build/Runner.xcarchive -exportPath build/ipa \
+            -exportOptionsPlist ExportOptions.plist $AUTH | tail -40
+          echo "הועלה ל-TestFlight: 0.1.${{ github.run_number }} (${{ github.run_number }})"

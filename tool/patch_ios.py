@@ -36,6 +36,16 @@ p = pbx.read_text(encoding='utf-8')
 p = re.sub(r'IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;', 'IPHONEOS_DEPLOYMENT_TARGET = 15.5;', p)
 pbx.write_text(p, encoding='utf-8')
 
+# ---- חתימה אוטומטית עם צוות אפל (רק כשיש APPLE_TEAM_ID) ----
+import os
+team = os.environ.get('APPLE_TEAM_ID', '').strip()
+if team:
+    p = pbx.read_text(encoding='utf-8')
+    p = p.replace('PRODUCT_BUNDLE_IDENTIFIER = il.co.robokeff.robokeffAiPlay;',
+                  f'PRODUCT_BUNDLE_IDENTIFIER = il.co.robokeff.robokeffAiPlay;\n\t\t\t\tDEVELOPMENT_TEAM = {team};\n\t\t\t\tCODE_SIGN_STYLE = Automatic;')
+    pbx.write_text(p, encoding='utf-8')
+    print('signing team set')
+
 # Podfile: לא צריך — כל התוספים (ML Kit, הרשאות, זיהוי היד) הם Swift Packages.
 # permission_handler קורא את ההרשאות מה-Info.plist (המפתחות למעלה).
 print('ios patched')
