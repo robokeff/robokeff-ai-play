@@ -1060,8 +1060,9 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
   static const _ledCycle = [1, 2, 3, 4, 6, 5, 7, 0];
 
   /// אייפון: כמה רבעי סיבוב לתצוגת המצלמה (נשמר לכל מצלמה — קדמית/אחורית).
-  String get _iosTurnsKey => 'ios_cam_turns_v1_${tracker.frontCamera ? 'front' : 'back'}';
-  int get _iosTurns => app.pins.prefs.getInt(_iosTurnsKey) ?? (tracker.frontCamera ? 3 : 1);
+  String get _iosTurnsKey => 'ios_cam_turns_v2_${tracker.frontCamera ? 'front' : 'back'}';
+  // לפי בדיקה באייפון: התמונה מגיעה מסובבת — רבע סיבוב עם כיוון השעון מיישר אותה
+  int get _iosTurns => app.pins.prefs.getInt(_iosTurnsKey) ?? 1;
   void _rotateIosPreview() {
     app.pins.prefs.setInt(_iosTurnsKey, (_iosTurns + 1) % 4);
     setState(() {});
