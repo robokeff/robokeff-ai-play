@@ -47,3 +47,4 @@ for a in apps.get('data', []):
     for y in b.get('data', [])[:3]:
         sub = get(f"/v1/betaAppReviewSubmissions?filter[build]={y['id']}")
         print('review build', y['attributes'].get('version'), [z['attributes'].get('betaReviewState') for z in sub.get('data', [])])
+# 2026-12-02T20:32:16
