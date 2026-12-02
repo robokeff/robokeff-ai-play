@@ -36,6 +36,14 @@ p = pbx.read_text(encoding='utf-8')
 p = re.sub(r'IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;', 'IPHONEOS_DEPLOYMENT_TARGET = 15.5;', p)
 pbx.write_text(p, encoding='utf-8')
 
+# ---- -ObjC: בלי זה ML Kit קורס (קטגוריות Objective-C נזרקות בקישור → unrecognized selector) ----
+p = pbx.read_text(encoding='utf-8')
+if '"-ObjC"' not in p:
+    p = p.replace('PRODUCT_BUNDLE_IDENTIFIER = il.co.robokeff.robokeffAiPlay;',
+                  'PRODUCT_BUNDLE_IDENTIFIER = il.co.robokeff.robokeffAiPlay;\n\t\t\t\tOTHER_LDFLAGS = (\n\t\t\t\t\t"$(inherited)",\n\t\t\t\t\t"-ObjC",\n\t\t\t\t);')
+    pbx.write_text(p, encoding='utf-8')
+    print('ObjC linker flag set:', p.count('"-ObjC"'))
+
 # ---- חתימה אוטומטית עם צוות אפל (רק כשיש APPLE_TEAM_ID) ----
 import os
 team = os.environ.get('APPLE_TEAM_ID', '').strip()

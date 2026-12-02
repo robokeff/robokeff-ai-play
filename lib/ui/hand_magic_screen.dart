@@ -1,3 +1,4 @@
+import 'dart:io' show Platform;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -1058,6 +1059,14 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
   int _ledIdx = 0;
   static const _ledCycle = [1, 2, 3, 4, 6, 5, 7, 0];
 
+  /// אייפון: כמה רבעי סיבוב לתצוגת המצלמה (נשמר לכל מצלמה — קדמית/אחורית).
+  String get _iosTurnsKey => 'ios_cam_turns_v1_${tracker.frontCamera ? 'front' : 'back'}';
+  int get _iosTurns => app.pins.prefs.getInt(_iosTurnsKey) ?? (tracker.frontCamera ? 3 : 1);
+  void _rotateIosPreview() {
+    app.pins.prefs.setInt(_iosTurnsKey, (_iosTurns + 1) % 4);
+    setState(() {});
+  }
+
   /// חץ למעלה/למטה: נוסע ברציפות עד שלוחצים "עצור" (לא צריך להחזיק).
   Offset? _latch;
   void _latchGo(Offset dir) {
@@ -1293,6 +1302,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
               child: Row(children: [
                 const Icon(Icons.drag_indicator, color: Colors.white54, size: 20),
                 const Expanded(child: Text('מצלמה', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600))),
+                if (Platform.isIOS) _camButton(Icons.rotate_right, 'לסובב את התמונה', _rotateIosPreview),
                 _camButton(Icons.remove, 'להקטין', () => setState(() => _camScale = (_camScale - 0.15).clamp(0.28, 1.0))),
                 _camButton(Icons.add, 'להגדיל', () => setState(() => _camScale = (_camScale + 0.15).clamp(0.28, 1.0))),
                 _camButton(Icons.close_fullscreen, 'למזער', () => setState(() => _camOpen = false)),
@@ -1305,7 +1315,22 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
             child: GestureDetector(
               onDoubleTap: () => setState(() => _camScale = _camScale < 0.7 ? 1.0 : 0.45),
               child: Stack(fit: StackFit.expand, children: [
-                if (cam != null && cam.value.isInitialized)
+                if (cam != null && cam.value.isInitialized && Platform.isIOS)
+                  // אייפון: התמונה מגיעה לרוחב — מסובבים בעצמנו (כפתור ⟳ מכייל אם צריך)
+                  ClipRect(
+                    child: FittedBox(
+                      fit: BoxFit.cover,
+                      child: RotatedBox(
+                        quarterTurns: _iosTurns,
+                        child: SizedBox(
+                          width: cam.value.previewSize?.width ?? 640,
+                          height: cam.value.previewSize?.height ?? 480,
+                          child: cam.buildPreview(),
+                        ),
+                      ),
+                    ),
+                  )
+                else if (cam != null && cam.value.isInitialized)
                   ClipRect(
                     child: FittedBox(
                       fit: BoxFit.cover,
