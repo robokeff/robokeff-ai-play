@@ -39,10 +39,11 @@ for a in apps.get('data', []):
               'publicLink:', at.get('publicLinkEnabled'), at.get('publicLink'))
         # הגרסה החדשה ביותר שעברה עיבוד — לכל קבוצה פנימית (כך היא מגיעה לאייפונים של הצוות)
         newest = next((y for y in b.get('data', []) if y['attributes'].get('processingState') == 'VALID'), None)
-        if newest and at.get('isInternalGroup'):
+        if False and newest and at.get('isInternalGroup'):
             print('   add build', newest['attributes']['version'], '->', post(f"/v1/betaGroups/{x['id']}/relationships/builds", {'data': [{'type': 'builds', 'id': newest['id']}]}))
         bb = get(f"/v1/betaGroups/{x['id']}/builds?limit=5")
         tt = get(f"/v1/betaGroups/{x['id']}/betaTesters?limit=50")
         print('   builds:', [y['attributes'].get('version') for y in bb.get('data', [])], 'testers:', len(tt.get('data', [])))
-    sub = get(f"/v1/betaAppReviewSubmissions?filter[build]={b['data'][0]['id']}") if b.get('data') else {}
-    print('review:', [s['attributes'].get('betaReviewState') for s in sub.get('data', [])])
+    for y in b.get('data', [])[:3]:
+        sub = get(f"/v1/betaAppReviewSubmissions?filter[build]={y['id']}")
+        print('review build', y['attributes'].get('version'), [z['attributes'].get('betaReviewState') for z in sub.get('data', [])])
