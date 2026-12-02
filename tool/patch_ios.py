@@ -46,6 +46,22 @@ if team:
     pbx.write_text(p, encoding='utf-8')
     print('signing team set')
 
+# ---- אייקון: הרובוט AI (assets/icon/icon_1024.png) בכל הגדלים שה-AppIcon דורש ----
+import json, subprocess
+iconset = ios / 'Runner/Assets.xcassets/AppIcon.appiconset'
+src = root / 'assets/icon/icon_1024.png'
+if iconset.exists() and src.exists():
+    cj = json.loads((iconset / 'Contents.json').read_text())
+    for im in cj.get('images', []):
+        fn = im.get('filename')
+        if not fn:
+            continue
+        w, _ = im['size'].split('x')
+        px = int(round(float(w) * int(im['scale'].rstrip('x'))))
+        out = iconset / fn
+        subprocess.run(['sips', '-z', str(px), str(px), str(src), '--out', str(out)], check=True, capture_output=True)
+    print('app icon set')
+
 # Podfile: לא צריך — כל התוספים (ML Kit, הרשאות, זיהוי היד) הם Swift Packages.
 # permission_handler קורא את ההרשאות מה-Info.plist (המפתחות למעלה).
 print('ios patched')
