@@ -11,14 +11,17 @@ def get(path, raw=False):
     except urllib.error.HTTPError as e:
         print('HTTP', e.code, path, e.read().decode()[:300]); return '' if raw else {}
 app = get('/v1/apps?filter[bundleId]=il.co.robokeff.robokeffAiPlay')['data'][0]['id']
-c = get(f'/v1/apps/{app}/betaFeedbackCrashSubmissions?limit=5')
+c = get(f'/v1/apps/{app}/betaFeedbackCrashSubmissions?limit=8')
 for x in c.get('data', []):
     a = x['attributes']
     print('CRASH', a.get('createdDate'), a.get('deviceModel'), a.get('osVersion'), a.get('comment'))
     log = get(f"/v1/betaFeedbackCrashSubmissions/{x['id']}/crashLog")
     txt = (log.get('data') or {}).get('attributes', {}).get('logText', '')
-    print(txt[:6000])
-s = get(f'/v1/apps/{app}/betaFeedbackScreenshotSubmissions?limit=5')
+    i=txt.find('Last Exception Backtrace'); j=txt.find('Thread 0')
+    print(txt[:900]); print(txt[i:j][:5000] if i>=0 else '')
+    k=txt.find('Crashed:')
+    if i<0 and k>=0: print(txt[k-200:k+4000])
+s = get(f'/v1/apps/{app}/betaFeedbackScreenshotSubmissions?limit=8')
 for x in s.get('data', []):
     print('FEEDBACK', x['attributes'].get('createdDate'), x['attributes'].get('comment'))
 print('crashes:', len(c.get('data', [])))
