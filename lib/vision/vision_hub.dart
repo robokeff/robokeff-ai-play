@@ -113,9 +113,9 @@ class VisionHub {
   }
 
   /// נקודות היד (בכיוון החיישן) → מסובבים למסך, מזהים אצבע/תנועה ושולחים.
-  void _emitHand(List<Pt>? raw, CameraController c) {
+  void _emitHand(List<Pt>? raw, CameraController c, {bool upright = false}) {
     // מסובבים לכיוון המסך — אחרת הציור (וימינה/שמאלה) מסובבים ב-90°
-    final lm = raw == null ? null : uprightLandmarks(raw, c.description.sensorOrientation);
+    final lm = raw == null ? null : (upright ? raw : uprightLandmarks(raw, c.description.sensorOrientation));
     final finger = classifyFingers(lm);
     final g = finger != null ? Gesture.none : HandClassifier(mirrored: frontCamera).classify(lm);
     _out.add(VisionResult(g, hand: lm, finger: finger, detail: lm == null ? 'לא רואים יד' : (finger != null ? '${fingerEmoji[finger]} ${fingerNames[finger]}' : '')));
@@ -138,8 +138,9 @@ class VisionHub {
           if (Platform.isIOS) {
             _busy = true;
             final p = image.planes.first;
-            final pts = await VisionHand.detect(p.bytes, image.width, image.height, p.bytesPerRow);
-            if (mode == CameraMode.hand) _emitHand(pts?.map((e) => Pt(e.$1, e.$2)).toList(), c);
+            final pts = await VisionHand.detect(p.bytes, image.width, image.height, p.bytesPerRow, orientation: _iosOrient);
+            // Vision כבר מחזיר בכיוון המסך; הציור משקף במצלמה קדמית — לכן שולחים "לא משוקף"
+            if (mode == CameraMode.hand) _emitHand(pts?.map((e) => _unmirror(e.$1, e.$2)).toList(), c, upright: true);
           } else {
             _hand?.processFrame(image, c.description.sensorOrientation);
           }
@@ -167,6 +168,27 @@ class VisionHub {
           }
           _out.add(VisionResult(ballToGesture(ball == null ? null : (ball.cx, ball.area), mirrored: frontCamera),
               detail: ball == null ? 'לא רואים את הכדור/הקובייה' : 'רואים! גודל ${(ball.area * 100).round()}%', ball: ball));
+        case CameraMode.face || CameraMode.expressions when Platform.isIOS:
+          _busy = true;
+          final p = image.planes.first;
+          final f = await VisionHand.face(p.bytes, image.width, image.height, p.bytesPerRow, orientation: _iosOrient);
+          if (f == null) {
+            _out.add(const VisionResult(Gesture.none, detail: 'לא רואים פנים'));
+          } else {
+            double n(String k, [double d = 0]) => (f[k] as num?)?.toDouble() ?? d;
+            // Vision רואה את התמונה המשוקפת (מצלמה קדמית) — הופכים סימנים/צדדים כדי שיתאים ל-ML Kit
+            final m = frontCamera ? -1.0 : 1.0;
+            final roll = n('roll') * m, yaw = n('yaw') * m, pitch = n('pitch');
+            final le = (f[frontCamera ? 'rightEye' : 'leftEye'] as num?)?.toDouble();
+            final re = (f[frontCamera ? 'leftEye' : 'rightEye'] as num?)?.toDouble();
+            final g = mode == CameraMode.face
+                ? classifyFace(roll: roll, pitch: pitch, yaw: yaw, mirrored: frontCamera)
+                : classifyExpression(smile: (f['smile'] as num?)?.toDouble(), leftEye: le, rightEye: re);
+            _out.add(VisionResult(g,
+                detail: _faceDetail(g),
+                headTilt: headTiltFromRoll(roll, mirrored: frontCamera),
+                faceBox: Rect.fromLTWH(n('x'), n('y'), n('w'), n('h'))));
+          }
         case CameraMode.face:
         case CameraMode.expressions:
           _busy = true;
@@ -183,6 +205,45 @@ class VisionHub {
                 detail: _faceDetail(g),
                 headTilt: headTiltFromRoll(f.headEulerAngleZ ?? 0, mirrored: frontCamera),
                 faceBox: _normBox(f.boundingBox, image, c)));
+          }
+        case CameraMode.pose || CameraMode.jump when Platform.isIOS:
+          _busy = true;
+          final p = image.planes.first;
+          final body = await VisionHand.pose(p.bytes, image.width, image.height, p.bytesPerRow, orientation: _iosOrient);
+          if (body == null) {
+            _out.add(const VisionResult(Gesture.none, detail: 'לא רואים גוף'));
+          } else {
+            // לציור: כמו שרואים במסך. לזיהוי: כמו ML Kit — לא משוקף, צד אמיתי של הגוף, ביחידות "פיקסלים"
+            final screenPose = <String, Pt>{};
+            final pts = <String, Pt>{};
+            for (final e in body.entries) {
+              if (e.value.$3 < 0.3) continue;
+              final key = frontCamera ? (_swapSide[e.key] ?? e.key) : e.key;
+              screenPose[key] = Pt(e.value.$1, e.value.$2);
+              final u = _unmirror(e.value.$1, e.value.$2);
+              pts[key] = Pt(u.x * 1000, u.y * 1000);
+            }
+            final move = classifyPoseMove(pts);
+            final ls = pts['ls'], rs = pts['rs'];
+            if (mode == CameraMode.pose) {
+              final lw = pts['lw'], rw = pts['rw'];
+              _out.add(VisionResult(
+                move != null ? Gesture.none : classifyPose(lWrist: lw, rWrist: rw, lShoulder: ls, rShoulder: rs, mirrored: frontCamera),
+                detail: move != null ? poseMoveNames[move]! : 'רואים גוף',
+                poseMove: move,
+                armL: armAngle(ls, lw),
+                armR: armAngle(rs, rw),
+                pose: screenPose,
+              ));
+            } else {
+              final lh = pts['lh'], rh = pts['rh'];
+              if (ls != null && rs != null && lh != null && rh != null) {
+                final jumped = jump.update(hipY: (lh.y + rh.y) / 2, shoulderWidth: (ls.x - rs.x).abs());
+                _out.add(VisionResult(jumped ? Gesture.openHand : Gesture.none, detail: 'קפיצות: ${jump.jumps}', jumped: jumped, pose: screenPose));
+              } else {
+                _out.add(VisionResult(Gesture.none, detail: 'עומדים כך שכל הגוף בתמונה', pose: screenPose));
+              }
+            }
           }
         case CameraMode.pose:
         case CameraMode.jump:
@@ -220,9 +281,15 @@ class VisionHub {
           }
         case CameraMode.cards:
           _busy = true;
-          _cards ??= BarcodeScanner(formats: [BarcodeFormat.qrCode]);
-          final codes = await _cards!.processImage(_input(image, c));
-          final card = codes.isEmpty ? null : cardFromQr(codes.first.rawValue);
+          final List<String?> codes;
+          if (Platform.isIOS) {
+            final p = image.planes.first;
+            codes = await VisionHand.qr(p.bytes, image.width, image.height, p.bytesPerRow, orientation: _iosOrient);
+          } else {
+            _cards ??= BarcodeScanner(formats: [BarcodeFormat.qrCode]);
+            codes = [for (final b in await _cards!.processImage(_input(image, c))) b.rawValue];
+          }
+          final card = codes.isEmpty ? null : cardFromQr(codes.first);
           if (codes.isEmpty) {
             _out.add(const VisionResult(Gesture.none, detail: 'מחפשים כרטיס'));
           } else if (card == null) {
@@ -242,6 +309,17 @@ class VisionHub {
       _busy = false;
     }
   }
+
+  /// אייפון: התמונה מהמצלמה מגיעה לרוחב — Vision מסובב אותה 90° עם כיוון השעון (‎.right).
+  static const _iosOrient = 6;
+
+  /// אייפון: תמונת המצלמה הקדמית משוקפת; מחזירים נקודה "לא משוקפת" (כמו באנדרואיד).
+  Pt _unmirror(double x, double y) => Pt(frontCamera ? 1 - x : x, y);
+
+  static const _swapSide = {
+    'ls': 'rs', 'rs': 'ls', 'le': 're', 're': 'le', 'lw': 'rw', 'rw': 'lw',
+    'lh': 'rh', 'rh': 'lh', 'lk': 'rk', 'rk': 'lk', 'la': 'ra', 'ra': 'la',
+  };
 
   String _faceDetail(Gesture g) => mode == CameraMode.expressions
       ? switch (g) {
