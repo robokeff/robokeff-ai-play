@@ -1,7 +1,7 @@
 name: App Store Connect status
 on:
   push:
-    paths: ['tool/asc_status.py', 'tool/asc_add_tester.py', 'tool/asc_crashes.py', '.github/workflows/asc-status.yml']
+    paths: ['tool/asc_status.py', 'tool/asc_add_tester.py', 'tool/asc_crashes.py', 'tool/asc_certs.py', '.github/workflows/asc-status.yml']
   workflow_dispatch:
 jobs:
   status:
@@ -9,6 +9,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: pip install pyjwt cryptography -q
+      - run: python3 tool/asc_certs.py
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
       - run: python3 tool/asc_crashes.py
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
