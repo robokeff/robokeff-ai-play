@@ -24,6 +24,7 @@ import '../media/led_drawing.dart';
 import '../media/melody.dart';
 import '../media/tone_player.dart';
 import '../m5_protocol/m5_repl.dart';
+import '../vision/face_id.dart';
 import '../vision/vision_hub.dart';
 import '../voice/voice_commands.dart';
 import '../voice/voice_listener.dart';
@@ -125,7 +126,10 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     try {
       tracker.setMode(_mode);
       await tracker.start();
+      tracker.faceProfiles = _faces;
       _handSub = tracker.results.listen((r) {
+        // "מי זה?" — אוספים דגימות בזמן לימוד פנים חדשות
+        if (_mode == CameraMode.faceId && _enrollName != null && r.faceVec != null) _addEnrollSample(r.faceVec!);
         _hand = r.hand;
         _detail = r.detail;
         _pose = (_mode == CameraMode.pose || _mode == CameraMode.jump) ? r.pose : null; // שלד — גם בקפיצה
@@ -149,7 +153,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
         }
         _ball = _mode == CameraMode.ball ? r.ball : null;
         if (_ball != null) _ballSeenAt = DateTime.now();
-        _faceBox = (_mode == CameraMode.face || _mode == CameraMode.expressions) ? r.faceBox : null;
+        _faceBox = (_mode == CameraMode.face || _mode == CameraMode.expressions || _mode == CameraMode.faceId) ? r.faceBox : null;
         if (_mode == CameraMode.color && r.shownColor != null) _paintRobot(r.shownColor!);
         _seenColor = _mode == CameraMode.color
             ? (r.shownColor ?? (r.extraColor != null ? extraColorArgb[r.extraColor!] : null))
@@ -1059,6 +1063,145 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
   int _ledIdx = 0;
   static const _ledCycle = [1, 2, 3, 4, 6, 5, 7, 0];
 
+  static const _modeOrder = [
+    CameraMode.hand, CameraMode.face, CameraMode.faceId, CameraMode.expressions, CameraMode.pose,
+    CameraMode.jump, CameraMode.color, CameraMode.cards, CameraMode.ball,
+  ];
+
+  // ---------------- "מי זה?" — זיהוי אנשים לפי יחסי הפנים ----------------
+  late List<FaceProfile> _faces = decodeFaces(app.pins.prefs.getString('face_profiles_v1'));
+  String? _enrollName;
+  final List<List<double>> _enrollSamples = [];
+  static const _enrollNeeded = 25;
+
+  Future<void> _saveFaces() async {
+    tracker.faceProfiles = _faces;
+    await app.pins.prefs.setString('face_profiles_v1', encodeFaces(_faces));
+    if (mounted) setState(() {});
+  }
+
+  void _addEnrollSample(List<double> v) {
+    _enrollSamples.add(v);
+    if (_enrollSamples.length < _enrollNeeded) return;
+    final name = _enrollName!;
+    _enrollName = null;
+    final avg = averageVector(_enrollSamples);
+    _enrollSamples.clear();
+    final existing = _faces.where((f) => f.name == name).firstOrNull;
+    if (existing != null) {
+      existing.vec = avg; // לומדים מחדש את אותו אדם
+    } else {
+      _faces.add(FaceProfile(DateTime.now().microsecondsSinceEpoch.toString(), name, avg));
+    }
+    _saveFaces();
+    _toast2('למדתי את $name! 😊');
+  }
+
+  Future<void> _enrollNew() async {
+    final ctl = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('ללמד את הרובוט פנים חדשות'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('כותבים שם, ואז מסתכלים ישר למצלמה כ-3 שניות (קרוב, באור טוב).'),
+          const SizedBox(height: 8),
+          TextField(controller: ctl, autofocus: true, decoration: const InputDecoration(labelText: 'שם')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('ביטול')),
+          FilledButton(onPressed: () => Navigator.pop(c, ctl.text.trim()), child: const Text('להתחיל')),
+        ],
+      ),
+    );
+    if (name == null || name.isEmpty) return;
+    setState(() {
+      _enrollSamples.clear();
+      _enrollName = name;
+      _camOpen = true;
+    });
+  }
+
+  void _faceMenu(FaceProfile f) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(f.name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+          ListTile(
+            leading: const Icon(Icons.play_circle_outline),
+            title: const Text('מה הרובוט יעשה כשהוא מזהה אותו/ה'),
+            subtitle: Text(cardSummary(f.card)),
+            onTap: () async {
+              Navigator.pop(c);
+              await editCard(context, f.card);
+              if (mounted) setState(() {});
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.face_retouching_natural),
+            title: const Text('ללמוד מחדש את הפנים'),
+            onTap: () {
+              Navigator.pop(c);
+              setState(() {
+                _enrollSamples.clear();
+                _enrollName = f.name;
+              });
+            },
+          ),
+          ListTile(
+            leading: Icon(Icons.delete_outline, color: RK.red),
+            title: const Text('למחוק'),
+            onTap: () {
+              Navigator.pop(c);
+              _faces.removeWhere((x) => x.id == f.id);
+              app.setCardActions(f.card.code, null);
+              app.setCardProgram(f.card.code, null);
+              _saveFaces();
+            },
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _facePanel() => Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+        child: _enrollName != null
+            ? Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(color: RK.blue.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(12)),
+                child: Row(children: [
+                  const Text('📸', style: TextStyle(fontSize: 22)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('לומדים את $_enrollName — מסתכלים ישר למצלמה', style: const TextStyle(fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 4),
+                      LinearProgressIndicator(value: _enrollSamples.length / _enrollNeeded),
+                    ]),
+                  ),
+                  TextButton(onPressed: () => setState(() => _enrollName = null), child: const Text('ביטול')),
+                ]),
+              )
+            : SizedBox(
+                height: 44,
+                child: ListView(scrollDirection: Axis.horizontal, children: [
+                  FilledButton.tonalIcon(onPressed: _enrollNew, icon: const Icon(Icons.person_add_alt_1), label: const Text('+ פנים')),
+                  for (final f in _faces)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(start: 8),
+                      child: ActionChip(
+                        avatar: Text(tracker.lastFaceName == f.name ? '✅' : '🙂'),
+                        label: Text(f.name),
+                        onPressed: () => _faceMenu(f),
+                      ),
+                    ),
+                ]),
+              ),
+      );
+
   /// אייפון: כמה רבעי סיבוב לתצוגת המצלמה (נשמר לכל מצלמה — קדמית/אחורית).
   String get _iosTurnsKey => 'ios_cam_turns_v2_${tracker.frontCamera ? 'front' : 'back'}';
   // לפי בדיקה באייפון: התמונה מגיעה מסובבת — רבע סיבוב עם כיוון השעון מיישר אותה
@@ -1467,7 +1610,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               children: [
-                for (final m in CameraMode.values)
+                for (final m in _modeOrder)
                   Padding(
                     padding: const EdgeInsetsDirectional.only(end: 8),
                     child: ChoiceChip(
@@ -1508,6 +1651,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
               ),
             ]),
           ),
+          if (_mode == CameraMode.faceId) _facePanel(),
           if (_mode == CameraMode.ball) _followPanel(),
           if (_mode == CameraMode.cards)
             Padding(

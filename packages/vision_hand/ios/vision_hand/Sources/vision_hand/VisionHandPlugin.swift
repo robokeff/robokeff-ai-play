@@ -147,6 +147,33 @@ public class VisionHandPlugin: NSObject, FlutterPlugin {
           let s = (width - 0.38) / 0.12 + lift * 6
           out["smile"] = min(1, max(0, s))
         }
+        // נקודות לזיהוי "מי זה?" (בתמונה, ראשית למעלה-שמאל)
+        let one = CGSize(width: 1, height: 1)
+        func center(_ r: VNFaceLandmarkRegion2D?) -> [Double]? {
+          guard let r = r, r.pointCount > 0 else { return nil }
+          let p = r.pointsInImage(imageSize: one)
+          let c = p.reduce(CGPoint.zero) { CGPoint(x: $0.x + $1.x, y: $0.y + $1.y) }
+          return up(CGPoint(x: c.x / CGFloat(p.count), y: c.y / CGFloat(p.count)))
+        }
+        var pts: [String: [Double]] = [:]
+        pts["le"] = center(lm.leftEye)
+        pts["re"] = center(lm.rightEye)
+        if let n = lm.nose, n.pointCount > 0 {
+          // קצה האף = הנקודה הנמוכה ביותר (ב-Vision ציר y עולה למעלה)
+          pts["nose"] = up(n.pointsInImage(imageSize: one).min(by: { $0.y < $1.y })!)
+        }
+        if let l = lm.outerLips, l.pointCount > 0 {
+          let p = l.pointsInImage(imageSize: one)
+          pts["ml"] = up(p.min(by: { $0.x < $1.x })!)
+          pts["mr"] = up(p.max(by: { $0.x < $1.x })!)
+          pts["mb"] = up(p.min(by: { $0.y < $1.y })!)
+        }
+        if let fc = lm.faceContour, fc.pointCount > 0 {
+          let p = fc.pointsInImage(imageSize: one)
+          pts["lc"] = up(p.min(by: { $0.x < $1.x })!)
+          pts["rc"] = up(p.max(by: { $0.x < $1.x })!)
+        }
+        out["pts"] = pts
         if let nose = lm.noseCrest ?? lm.nose, nose.pointCount > 0 {
           let pts = nose.pointsInImage(imageSize: CGSize(width: 1, height: 1))
           let c = pts.reduce(CGPoint.zero) { CGPoint(x: $0.x + $1.x, y: $0.y + $1.y) }

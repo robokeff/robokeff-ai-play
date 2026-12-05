@@ -6,7 +6,7 @@ import 'cards.dart';
 
 /// מצבי מצלמה. כל מצב מוציא אותן "כוונות" כמו היד:
 /// openHand = קדימה, fist = עצור, handLeft/handRight = פנייה.
-enum CameraMode { hand, face, expressions, pose, jump, color, cards, ball }
+enum CameraMode { hand, face, expressions, pose, jump, color, cards, ball, faceId }
 
 class CameraModeInfo {
   final String name;
@@ -23,6 +23,7 @@ const cameraModes = <CameraMode, CameraModeInfo>{
   CameraMode.jump: CameraModeInfo('קפיצה', 'עמדו רחוק וקפצו במקום', [('קפיצה', 'דהירה קצרה'), ('עומדים', 'עצור')]),
   CameraMode.color: CameraModeInfo('צבעים', 'הראו כרטיס צבעוני במרכז המסך', [('ירוק', 'קדימה'), ('אדום', 'עצור'), ('כחול', 'שמאלה'), ('צהוב', 'ימינה'), ('כל צבע', 'הרובוט נצבע בו')]),
   CameraMode.cards: CameraModeInfo('כרטיסים', 'הראו כרטיס Robokeff עם קוד QR', [('תמרורים', 'עצור, סע, פנה'), ('מספרים', 'צעדים קדימה'), ('צורות', 'נוסע בצורה'), ('חיות ודמויות', 'תנועה מיוחדת')]),
+  CameraMode.faceId: CameraModeInfo('מי זה?', 'הסתכלו ישר למצלמה — הרובוט מזהה מי אתם', [('פנים מוכרות', 'הפעולה של אותו אדם'), ('פנים חדשות', 'מלמדים בכפתור "+ פנים"')]),
   CameraMode.ball: CameraModeInfo('כדור', 'הראו כדור צבעוני', [('כדור באמצע', 'קדימה'), ('כדור בצד', 'פנייה'), ('כדור קרוב מאוד', 'עצור')]),
 };
 

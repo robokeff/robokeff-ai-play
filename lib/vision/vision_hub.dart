@@ -13,6 +13,7 @@ import 'package:vision_hand/vision_hand.dart';
 
 import '../gesture_rules/gesture.dart';
 import 'camera_rules.dart';
+import 'face_id.dart';
 import 'cards.dart';
 
 /// תוצאה מכל מסגרת: הכוונה + מידע לציור על המסך.
@@ -27,6 +28,9 @@ class VisionResult {
   final BallInfo? ball; // כדור שזוהה (מיקום, גודל וצבע)
   final int? shownColor; // הצבע שמראים למצלמה (ARGB) — הרובוט נצבע בו
   final Rect? faceBox; // מסגרת הפנים (0..1, כמו שרואים על המסך)
+  /// "מי זה?": וקטור יחסי הפנים (להרשמה), ושם מי שזוהה.
+  final List<double>? faceVec;
+  final String? faceName;
   final Map<String, Pt>? pose; // נקודות הגוף (0..1, כמו שרואים על המסך)
   final PoseMove? poseMove; // ידיים פתוחות / שלובות / הרמת רגל
   final ExtraColor? extraColor; // כתום, סגול, ורוד, תכלת, לבן, שחור
@@ -42,6 +46,8 @@ class VisionResult {
       this.ball,
       this.shownColor,
       this.faceBox,
+      this.faceVec,
+      this.faceName,
       this.pose,
       this.poseMove,
       this.extraColor,
@@ -168,6 +174,25 @@ class VisionHub {
           }
           _out.add(VisionResult(ballToGesture(ball == null ? null : (ball.cx, ball.area), mirrored: frontCamera),
               detail: ball == null ? 'לא רואים את הכדור/הקובייה' : 'רואים! גודל ${(ball.area * 100).round()}%', ball: ball));
+        case CameraMode.faceId when Platform.isIOS:
+          _busy = true;
+          final p = image.planes.first;
+          final f = await VisionHand.face(p.bytes, image.width, image.height, p.bytesPerRow, orientation: _iosOrient);
+          if (f == null) {
+            _emitFaceId(null, null, now, frontal: false);
+          } else {
+            double n(String k) => (f[k] as num?)?.toDouble() ?? 0;
+            // תמונה מסובבת 90°: רוחב = גובה המסגרת המקורית — מחזירים ליחידות אחידות (פיקסלים)
+            final w = image.height.toDouble(), h = image.width.toDouble();
+            final raw = (f['pts'] as Map?) ?? const {};
+            final pts = <String, Pt>{
+              for (final e in raw.entries)
+                if (e.value is List && (e.value as List).length >= 2)
+                  '${e.key}': Pt(((e.value as List)[0] as num).toDouble() * w, ((e.value as List)[1] as num).toDouble() * h),
+            };
+            _emitFaceId(faceVector(pts), Rect.fromLTWH(n('x'), n('y'), n('w'), n('h')), now,
+                frontal: n('yaw').abs() < 15);
+          }
         case CameraMode.face || CameraMode.expressions when Platform.isIOS:
           _busy = true;
           final p = image.planes.first;
@@ -189,10 +214,32 @@ class VisionHub {
                 headTilt: headTiltFromRoll(roll, mirrored: frontCamera),
                 faceBox: Rect.fromLTWH(n('x'), n('y'), n('w'), n('h'))));
           }
+        case CameraMode.faceId:
+          _busy = true;
+          _face ??= FaceDetector(options: FaceDetectorOptions(enableClassification: true, enableLandmarks: true, performanceMode: FaceDetectorMode.fast));
+          final faces = await _face!.processImage(_input(image, c));
+          if (faces.isEmpty) {
+            _emitFaceId(null, null, now, frontal: false);
+          } else {
+            final f = faces.reduce((a, b) => a.boundingBox.width >= b.boundingBox.width ? a : b);
+            Pt? lmk(FaceLandmarkType t) {
+              final q = f.landmarks[t]?.position;
+              return q == null ? null : Pt(q.x.toDouble(), q.y.toDouble());
+            }
+            final pts = <String, Pt>{
+              for (final (k, t) in [
+                ('le', FaceLandmarkType.leftEye), ('re', FaceLandmarkType.rightEye), ('nose', FaceLandmarkType.noseBase),
+                ('ml', FaceLandmarkType.leftMouth), ('mr', FaceLandmarkType.rightMouth), ('mb', FaceLandmarkType.bottomMouth),
+                ('lc', FaceLandmarkType.leftCheek), ('rc', FaceLandmarkType.rightCheek),
+              ])
+                if (lmk(t) != null) k: lmk(t)!,
+            };
+            _emitFaceId(faceVector(pts), _normBox(f.boundingBox, image, c), now, frontal: (f.headEulerAngleY ?? 0).abs() < 15);
+          }
         case CameraMode.face:
         case CameraMode.expressions:
           _busy = true;
-          _face ??= FaceDetector(options: FaceDetectorOptions(enableClassification: true, performanceMode: FaceDetectorMode.fast));
+          _face ??= FaceDetector(options: FaceDetectorOptions(enableClassification: true, enableLandmarks: true, performanceMode: FaceDetectorMode.fast));
           final faces = await _face!.processImage(_input(image, c));
           if (faces.isEmpty) {
             _out.add(const VisionResult(Gesture.none, detail: 'לא רואים פנים'));
@@ -308,6 +355,42 @@ class VisionHub {
     } finally {
       _busy = false;
     }
+  }
+
+  /// "מי זה?": האנשים שהרובוט מכיר (ה-UI מעדכן).
+  List<FaceProfile> faceProfiles = [];
+  List<double>? _faceAvg; // ממוצע נע — יציבות לפני זיהוי
+  String? _lastFaceCode;
+  /// מי זוהה אחרון (לסימון ✅ ברשימה).
+  String? lastFaceName;
+  DateTime _lastFaceAt = DateTime(2000);
+
+  void _emitFaceId(List<double>? v, Rect? box, DateTime now, {required bool frontal}) {
+    if (v == null || !frontal) {
+      _faceAvg = null;
+      _out.add(VisionResult(Gesture.none, detail: v == null ? 'לא רואים פנים' : 'הסתכלו ישר למצלמה', faceBox: box));
+      return;
+    }
+    final a = _faceAvg;
+    _faceAvg = a == null || a.length != v.length ? v : [for (var i = 0; i < v.length; i++) v[i] < 0 || a[i] < 0 ? v[i] : a[i] * 0.7 + v[i] * 0.3];
+    final m = matchFace(_faceAvg!, faceProfiles);
+    RobotCard? card;
+    if (m != null) {
+      final code = m.$1.card.code;
+      final fresh = code != _lastFaceCode || now.difference(_lastFaceAt).inSeconds >= 6;
+      _lastFaceCode = code;
+      _lastFaceAt = now;
+      if (fresh) card = m.$1.card;
+    } else {
+      _lastFaceCode = null;
+    }
+    lastFaceName = m?.$1.name;
+    _out.add(VisionResult(Gesture.none,
+        detail: m == null ? (faceProfiles.isEmpty ? 'עוד לא למדתי אף אחד — "+ פנים"' : 'פנים לא מוכרות') : 'זה ${m.$1.name}! 😊',
+        faceBox: box,
+        faceVec: v,
+        faceName: m?.$1.name,
+        card: card));
   }
 
   /// אייפון: התמונה מהמצלמה מגיעה לרוחב — Vision מסובב אותה 90° עם כיוון השעון (‎.right).
