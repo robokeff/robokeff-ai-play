@@ -178,11 +178,11 @@ jobs:
           KEY="$HOME/private_keys/AuthKey_${ASC_KEY_ID}.p8"
           printf '%s\n' "$ASC_KEY_P8" > "$KEY"
           AUTH="-allowProvisioningUpdates -authenticationKeyPath $KEY -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID"
-          # ארכיון בלי חתימה — לא נוצרת תעודת פיתוח חדשה בכל בנייה (לאפל יש מגבלה על מספר התעודות).
-          # החתימה נעשית בייצוא עם "חתימה בענן" של אפל (Cloud signing) דרך מפתח ה-API.
+          # מבטלים תעודות פיתוח זמניות מבניות קודמות, כדי לא להגיע למגבלה של אפל
+          pip3 install -q --break-system-packages pyjwt cryptography 2>/dev/null || pip3 install -q pyjwt cryptography
+          python3 tool/asc_cleanup_certs.py || true
           xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release \
-            -destination 'generic/platform=iOS' -archivePath build/Runner.xcarchive archive \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tail -40
+            -destination 'generic/platform=iOS' -archivePath build/Runner.xcarchive archive $AUTH | tail -40
           cat > ExportOptions.plist <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
