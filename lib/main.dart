@@ -5,6 +5,7 @@ import 'diagnostics/error_journal.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
