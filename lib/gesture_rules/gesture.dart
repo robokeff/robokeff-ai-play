@@ -65,13 +65,19 @@ class HandClassifier {
 
 
 /// נקודות היד מגיעות בכיוון החיישן של המצלמה. מסובבים אותן לכיוון שרואים על המסך (זקוף).
-/// [rot] = sensorOrientation (0/90/180/270), עם כיוון השעון.
+/// [rot] = סיבוב התמונה (frameRotationFor: חיישן + כיוון המסך), 0/90/180/270 עם כיוון השעון.
 List<Pt> uprightLandmarks(List<Pt> lm, int rot) => switch (rot % 360) {
       90 => [for (final p in lm) Pt(1 - p.y, p.x)],
       180 => [for (final p in lm) Pt(1 - p.x, 1 - p.y)],
       270 => [for (final p in lm) Pt(p.y, 1 - p.x)],
       _ => lm,
     };
+
+/// בכמה מעלות (עם כיוון השעון) לסובב את תמונת החיישן כדי שתהיה זקופה על המסך כפי שהוא עכשיו.
+/// [sensor] = sensorOrientation, [displayDeg] = סיבוב המסך ביחס לכיוון הטבעי של המכשיר (0/90/180/270).
+/// הנוסחה של אנדרואיד/ML Kit: מצלמה קדמית מוסיפה, אחורית מחסירה. במסך לאורך (0) יוצא בדיוק sensor.
+int frameRotationFor(int sensor, int displayDeg, {required bool front}) =>
+    front ? (sensor + displayDeg) % 360 : (sensor - displayDeg + 360) % 360;
 
 /// שליטה באצבעות: אצבע אחת או כמה אצבעות מורמות.
 enum FingerSign { thumb, pointer, pinky, two, three }

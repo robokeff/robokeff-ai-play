@@ -41,4 +41,21 @@ void main() {
     expect(uprightLandmarks([const Pt(0.2, 0.1)], 90).single.x, closeTo(0.9, 1e-9));
     expect(uprightLandmarks([const Pt(0.2, 0.1)], 0).single.x, 0.2);
   });
+
+  test('סיבוב התמונה לפי כיוון המסך (לאורך/לרוחב, קדמית/אחורית)', () {
+    // טלפון לאורך: בדיוק כמו החיישן (ההתנהגות הקודמת)
+    expect(frameRotationFor(270, 0, front: true), 270);
+    expect(frameRotationFor(90, 0, front: false), 90);
+    // טלפון/טאבלט לאורך-טבעי שהסתובב לרוחב (90°): התמונה כבר זקופה
+    expect(frameRotationFor(270, 90, front: true), 0);
+    expect(frameRotationFor(90, 90, front: false), 0);
+    // לרוחב לצד השני (270°): הפוך — לכן מסובבים 180
+    expect(frameRotationFor(270, 270, front: true), 180);
+    expect(frameRotationFor(90, 270, front: false), 180);
+    // טאבלט שהטבעי שלו לרוחב (חיישן 0): לרוחב 0, הפוך 180, לאורך 90/270
+    expect(frameRotationFor(0, 0, front: true), 0);
+    expect(frameRotationFor(0, 180, front: true), 180);
+    expect(frameRotationFor(0, 90, front: true), 90);
+    expect(frameRotationFor(0, 90, front: false), 270);
+  });
 }

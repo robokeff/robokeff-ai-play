@@ -281,7 +281,12 @@ Future<void> main() async {
         ),
       );
   try {
-    await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    // טלפון: תמיד לאורך. טאבלט: כל הכיוונים (אנדרואיד 16 ממילא מתעלם מנעילה במסכים גדולים,
+    // והטאבלטים בכיתה עומדים לרוב לרוחב) — המצלמה והזיהוי מסתובבים עם המסך.
+    final view = PlatformDispatcher.instance.views.firstOrNull;
+    // (אייפד נשאר לאורך: שם התצוגה מסובבת ידנית בכפתור ⟳)
+    final tablet = defaultTargetPlatform == TargetPlatform.android && view != null && (view.physicalSize / view.devicePixelRatio).shortestSide >= 600;
+    await SystemChrome.setPreferredOrientations(tablet ? DeviceOrientation.values : [DeviceOrientation.portraitUp]);
     app = AppState(await PinStore.open());
     try {
       app.loadM5();

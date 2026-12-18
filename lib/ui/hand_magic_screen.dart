@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show DeviceOrientation;
 import 'package:permission_handler/permission_handler.dart';
 
 import '../blocks/blocks.dart';
@@ -1475,15 +1476,24 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
                     ),
                   )
                 else if (cam != null && cam.value.isInitialized)
-                  ClipRect(
-                    child: FittedBox(
-                      fit: BoxFit.cover,
-                      child: SizedBox(
-                        width: cam.value.previewSize?.height ?? 480,
-                        height: cam.value.previewSize?.width ?? 640,
-                        child: CameraPreview(cam),
-                      ),
-                    ),
+                  // אנדרואיד: התצוגה עוקבת אחרי כיוון המסך — לרוחב התמונה רחבה, לאורך היא גבוהה
+                  ValueListenableBuilder<CameraValue>(
+                    valueListenable: cam,
+                    builder: (context, v, _) {
+                      final land = v.deviceOrientation == DeviceOrientation.landscapeLeft ||
+                          v.deviceOrientation == DeviceOrientation.landscapeRight;
+                      final long = v.previewSize?.longestSide ?? 640, short = v.previewSize?.shortestSide ?? 480;
+                      return ClipRect(
+                        child: FittedBox(
+                          fit: BoxFit.cover,
+                          child: SizedBox(
+                            width: land ? long : short,
+                            height: land ? short : long,
+                            child: CameraPreview(cam),
+                          ),
+                        ),
+                      );
+                    },
                   )
                 else
                   Center(

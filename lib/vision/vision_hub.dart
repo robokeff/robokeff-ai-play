@@ -81,6 +81,36 @@ class VisionHub {
   /// מצלמה אחורית (כשהטלפון מונח על הרובוט ומסתכל קדימה).
   bool preferBack = false;
 
+  /// סיבוב המסך ביחס לכיוון הטבעי של המכשיר (אנדרואיד), במעלות.
+  static const _display = MethodChannel('robokeff/display');
+  int _displayDeg = 0;
+  DeviceOrientation? _uiOrient;
+  DateTime _rotAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  Future<void> _refreshDisplayRotation() async {
+    if (!Platform.isAndroid) return;
+    _rotAt = DateTime.now();
+    try {
+      final r = await _display.invokeMethod<int>('rotation');
+      if (r != null) _displayDeg = (r % 4) * 90;
+    } catch (_) {}
+  }
+
+  /// המסך הסתובב (לאורך↔לרוחב, או היפוך 180°) → מעדכנים את סיבוב התמונה.
+  void _onCamValue(CameraController c) {
+    final o = c.value.deviceOrientation;
+    if (o == _uiOrient) return;
+    _uiOrient = o;
+    _refreshDisplayRotation();
+  }
+
+  /// בכמה לסובב את תמונת המצלמה כדי שתהיה זקופה על המסך כפי שהוא עכשיו.
+  int frameRotation(CameraController c) {
+    final s = c.description.sensorOrientation;
+    if (!Platform.isAndroid) return s;
+    return frameRotationFor(s, _displayDeg, front: c.description.lensDirection == CameraLensDirection.front);
+  }
+
   Future<void> restart() async {
     await stop();
     await start();
@@ -97,10 +127,18 @@ class VisionHub {
         enableAudio: false, imageFormatGroup: Platform.isIOS ? ImageFormatGroup.bgra8888 : ImageFormatGroup.yuv420);
     await c.initialize();
     // פוקוס וחשיפה אוטומטיים — תמונה חדה לברקודים ולפנים
-    try {
-      // האפליקציה תמיד לאורך — גם המצלמה (אחרת כשמסובבים את הטלפון התמונה נמתחת ומסתובבת)
-      await c.lockCaptureOrientation(DeviceOrientation.portraitUp);
-    } catch (_) {}
+    if (Platform.isIOS) {
+      try {
+        // אייפון: האפליקציה לאורך והתצוגה מסובבת ידנית (כפתור ⟳) — נועלים כמו קודם
+        await c.lockCaptureOrientation(DeviceOrientation.portraitUp);
+      } catch (_) {}
+    } else {
+      // אנדרואיד: לא נועלים. התצוגה עוקבת אחרי כיוון המסך (לאורך/לרוחב, גם בטאבלט שהטבעי שלו לרוחב),
+      // ונקודות היד/פנים/כדור מסובבות לפי סיבוב המסך בפועל (frameRotation).
+      _uiOrient = c.value.deviceOrientation;
+      await _refreshDisplayRotation();
+      c.addListener(() => _onCamValue(c));
+    }
     try {
       await c.setFocusMode(FocusMode.auto);
       await c.setExposureMode(ExposureMode.auto);
@@ -121,7 +159,7 @@ class VisionHub {
   /// נקודות היד (בכיוון החיישן) → מסובבים למסך, מזהים אצבע/תנועה ושולחים.
   void _emitHand(List<Pt>? raw, CameraController c, {bool upright = false}) {
     // מסובבים לכיוון המסך — אחרת הציור (וימינה/שמאלה) מסובבים ב-90°
-    final lm = raw == null ? null : (upright ? raw : uprightLandmarks(raw, c.description.sensorOrientation));
+    final lm = raw == null ? null : (upright ? raw : uprightLandmarks(raw, frameRotation(c)));
     final finger = classifyFingers(lm);
     final g = finger != null ? Gesture.none : HandClassifier(mirrored: frontCamera).classify(lm);
     _out.add(VisionResult(g, hand: lm, finger: finger, detail: lm == null ? 'לא רואים יד' : (finger != null ? '${fingerEmoji[finger]} ${fingerNames[finger]}' : '')));
@@ -138,6 +176,8 @@ class VisionHub {
     _last = now;
     final c = controller;
     if (c == null) return;
+    // ביטחון: מרעננים את סיבוב המסך פעם בשנייה (אם אירוע הסיבוב התפספס)
+    if (Platform.isAndroid && now.difference(_rotAt).inMilliseconds > 1000) _refreshDisplayRotation();
     try {
       switch (mode) {
         case CameraMode.hand:
@@ -148,7 +188,7 @@ class VisionHub {
             // Vision כבר מחזיר בכיוון המסך; הציור משקף במצלמה קדמית — לכן שולחים "לא משוקף"
             if (mode == CameraMode.hand) _emitHand(pts?.map((e) => _unmirror(e.$1, e.$2)).toList(), c, upright: true);
           } else {
-            _hand?.processFrame(image, c.description.sensorOrientation);
+            _hand?.processFrame(image, frameRotation(c));
           }
         case CameraMode.color:
           final (r, g, b) = centerColor(_yuv(image));
@@ -169,7 +209,7 @@ class VisionHub {
           // מסובבים את המרכז לכיוון המסך (התמונה מהחיישן מסובבת ב-90°)
           BallInfo? ball;
           if (raw != null) {
-            final up = uprightLandmarks([Pt(raw.cx, raw.cy)], c.description.sensorOrientation).single;
+            final up = uprightLandmarks([Pt(raw.cx, raw.cy)], frameRotation(c)).single;
             ball = BallInfo(up.x, raw.area, raw.r, raw.g, raw.b, cy: up.y);
           }
           _out.add(VisionResult(ballToGesture(ball == null ? null : (ball.cx, ball.area), mirrored: frontCamera),
@@ -421,7 +461,7 @@ class VisionHub {
 
   /// מסגרת מ-ML Kit (פיקסלים בתמונה המסובבת) → 0..1 כמו שרואים בתצוגה (משוקפת במצלמה קדמית).
   Rect _normBox(Rect r, CameraImage i, CameraController c) {
-    final rot = c.description.sensorOrientation;
+    final rot = frameRotation(c);
     final w = (rot == 90 || rot == 270) ? i.height.toDouble() : i.width.toDouble();
     final h = (rot == 90 || rot == 270) ? i.width.toDouble() : i.height.toDouble();
     var l = r.left / w, rr = r.right / w;
@@ -451,7 +491,7 @@ class VisionHub {
 
   /// נקודות הגוף → 0..1 כמו בתצוגה (מסובב ומשוקף כמו מסגרת הפנים).
   Map<String, Pt> _normPose(Map<PoseLandmarkType, PoseLandmark> p, CameraImage i, CameraController c) {
-    final rot = c.description.sensorOrientation;
+    final rot = frameRotation(c);
     final w = (rot == 90 || rot == 270) ? i.height.toDouble() : i.width.toDouble();
     final h = (rot == 90 || rot == 270) ? i.width.toDouble() : i.height.toDouble();
     return {
@@ -501,8 +541,8 @@ class VisionHub {
     return out;
   }
 
-  static InputImage _input(CameraImage i, CameraController c) {
-    final rotation = InputImageRotationValue.fromRawValue(c.description.sensorOrientation) ?? InputImageRotation.rotation0deg;
+  InputImage _input(CameraImage i, CameraController c) {
+    final rotation = InputImageRotationValue.fromRawValue(frameRotation(c)) ?? InputImageRotation.rotation0deg;
     if (i.format.group == ImageFormatGroup.bgra8888) {
       // אייפון: ML Kit מקבל BGRA ישירות
       final p = i.planes.first;

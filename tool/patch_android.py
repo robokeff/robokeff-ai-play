@@ -63,4 +63,30 @@ for d in ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']:
     dst = root / f'android/app/src/main/res/mipmap-{d}/ic_launcher.png'
     if src.exists() and dst.parent.exists():
         shutil.copyfile(src, dst)
+# סיבוב המסך (Surface.ROTATION_*) לדארט — כדי לסובב את תמונת המצלמה וזיהוי היד כשהמסך לרוחב
+for act in (root / 'android/app/src/main').rglob('MainActivity.kt'):
+    pkg = re.search(r'^package\s+([\w.]+)', act.read_text(encoding='utf-8'), re.M).group(1)
+    act.write_text(f'''package {pkg}
+
+import android.os.Build
+import android.view.Surface
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+
+class MainActivity : FlutterActivity() {{
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {{
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "robokeff/display").setMethodCallHandler {{ call, result ->
+            if (call.method == "rotation") {{
+                val d = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display
+                        else windowManager.defaultDisplay
+                result.success(d?.rotation ?: Surface.ROTATION_0)
+            }} else {{
+                result.notImplemented()
+            }}
+        }}
+    }}
+}}
+''', encoding='utf-8')
 print('android patched')
