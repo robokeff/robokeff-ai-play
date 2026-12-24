@@ -2,6 +2,7 @@ import '../game_engine/actions.dart';
 import '../gesture_rules/gesture.dart';
 import '../m5_protocol/m5_repl.dart';
 import '../media/hebrew_display.dart';
+import '../vision/cards.dart';
 import 'blocks.dart';
 
 /// מתרגם תוכנית בלוקים ל-MicroPython שרץ על בקר M5 — כמו שהאתר "מתכנתים בכיף" עושה.
@@ -46,6 +47,19 @@ class BlockPython {
         RobotCommand.stop => '_rk_stop()',
       };
 
+  /// צעדים של פעולה/כרטיס. פנייה עם זווית → פנייה מדויקת; השאר לפי זמן.
+  void _emitSteps(List<CardStep> steps, String pad, StringBuffer out) {
+    for (final st in steps) {
+      final turn = st.cmd == RobotCommand.turnLeft || st.cmd == RobotCommand.turnRight;
+      if (turn && st.deg != null) {
+        out.writeln('$pad${M5Motion.turnCall(cfg, (st.cmd == RobotCommand.turnLeft ? -st.deg! : st.deg!).toDouble())}');
+        continue;
+      }
+      out.writeln('$pad${_cmd(st.cmd, st.speed)}');
+      out.writeln('${pad}_rk_wait(${(st.ms / 1000).toStringAsFixed(2)})');
+    }
+  }
+
   void _emit(List<Block> bs, int depth, StringBuffer out) {
     final pad = '    ' * depth;
     if (bs.isEmpty) {
@@ -72,10 +86,7 @@ class BlockPython {
         case BlockType.action when nonStopActions.containsKey(b.action):
           out.writeln('$pad${_cmd(nonStopActions[b.action]!, 1)}');
         case BlockType.action:
-          for (final st in actionInfo[b.action]!.carSteps) {
-            out.writeln('$pad${_cmd(st.cmd, st.speed)}');
-            out.writeln('${pad}_rk_wait(${(st.ms / 1000).toStringAsFixed(2)})');
-          }
+          _emitSteps(actionInfo[b.action]!.carSteps, pad, out);
           if (b.action == RobotAction.beep) out.writeln('${pad}rcu.SetInSound(1047, 200)');
           out.writeln('${pad}_rk_stop()');
         case BlockType.motorOn:
@@ -137,6 +148,18 @@ class BlockPython {
   String compile(List<Block> program) {
     final body = StringBuffer();
     _emit(program, 1, body);
+    return _wrap(body);
+  }
+
+  /// תוכנית של כרטיס (ריבוע, פרסה, ריקוד…) — רצה כולה בבקר, כדי שהתזמון והזוויות יהיו נכונים.
+  String compileSteps(List<CardStep> steps, {bool beep = false}) {
+    final body = StringBuffer();
+    if (beep) body.writeln('    rcu.SetInSound(1047, 200)');
+    _emitSteps(steps, '    ', body);
+    return _wrap(body);
+  }
+
+  String _wrap(StringBuffer body) {
     return '''import rcu
 import motor
 try:

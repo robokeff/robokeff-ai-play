@@ -2,6 +2,7 @@ import 'dart:io' show Platform;
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -58,7 +59,21 @@ class M5BleController extends RobotController {
   Stream<RobotStatus> get status => _status.stream;
   @override
   RobotStatus get lastStatus => _last;
-  bool get isConnected => _char != null && (_last.link == LinkState.connected || _last.link == LinkState.weak);
+
+  /// לבדיקות אוטומטיות: "חוט" מדומה במקום Bluetooth. מקבל את הבייטים שנשלחים לבקר, ו-[testReceive] מחזיר תשובות.
+  void Function(List<int>)? _testWire;
+  @visibleForTesting
+  void attachTestWire(void Function(List<int>) wire) {
+    _testWire = wire;
+    motionEnabled = true;
+    _set(LinkState.connected, 'בדיקה');
+  }
+
+  @visibleForTesting
+  void testReceive(List<int> bytes) => _onBytes(bytes);
+
+  bool get _linked => _char != null || _testWire != null;
+  bool get isConnected => _linked && (_last.link == LinkState.connected || _last.link == LinkState.weak);
 
   void _set(LinkState s, String msg) {
     _last = RobotStatus(s, msg, deviceId: identity?.id);
@@ -197,6 +212,7 @@ class M5BleController extends RobotController {
 
   Future<void> _open() async {
     final d = _device!;
+    _turnLoaded = false;
     _replReady = false;
     _programRunning = false;
     _set(LinkState.connecting, 'מתחברים אל ${d.platformName.isEmpty ? 'הבקר' : d.platformName}…');
@@ -353,6 +369,8 @@ class M5BleController extends RobotController {
   }
 
   Future<void> _sendNow(List<int> bytes) async {
+    final wire = _testWire;
+    if (wire != null) return wire(bytes);
     final c = _char;
     if (c == null) throw Exception('אין חיבור');
     // בלי לחכות לאישור על כל חבילה (כשהבקר תומך) — העלאה מהירה פי כמה. BUSY → ניסיון חוזר למטה.
@@ -393,12 +411,14 @@ class M5BleController extends RobotController {
 
   /// מריץ תוכנית. אם משהו רץ — קוטעים אותו קודם (Ctrl-C), ה-finally בבקר עוצר את המנועים.
   /// [waitForResult]: לחכות לסיום (לחיישנים); אחרת מספיק "OK".
-  Future<ReplResult?> _exec(String code, {bool waitForResult = false, Duration timeout = const Duration(seconds: 6), int? gen}) {
+  /// [cancel]: תוכנית תנועה שאפשר לקטוע באמצע (עצירה או פקודה חדשה) — אחרת "עצור" היה מחכה לסוף הפנייה.
+  Future<ReplResult?> _exec(String code, {bool waitForResult = false, Duration timeout = const Duration(seconds: 6), int? gen, Completer<void>? cancel}) {
     if (!identical(code, _driverCode)) _driverActive = false; // תוכנית אחרת מחליפה את השלט המהיר
+    bool cancelled() => (cancel?.isCompleted ?? false) || (gen != null && gen != _stopGeneration);
     final job = _lock.then((_) async {
-      if (_char == null) throw Exception('אין חיבור');
+      if (!_linked) throw Exception('אין חיבור');
       // פקודת תנועה שחיכתה בתור ובינתיים נשלחה עצירה — לא שולחים אותה (הרובוט לא יזוז לבד)
-      if (gen != null && gen != _stopGeneration) return null;
+      if (cancelled()) return null;
       if (_programRunning || !_replReady) {
         await _runSteps(_replReady || _programRunning ? M5Repl.interruptSteps : M5Repl.enterSteps);
       }
@@ -406,13 +426,26 @@ class M5BleController extends RobotController {
       for (final slice in M5Repl.encode(code)) {
         await _sendChunks(slice.expand((c) => c).toList());
         await Future<void>.delayed(const Duration(milliseconds: M5Repl.sliceDelayMs));
+        if (cancelled()) {
+          _programRunning = true; // קוד חלקי בבקר — הפקודה הבאה מנקה אותו עם Ctrl-C
+          return null;
+        }
       }
       await _send(const [M5Repl.ctrlD]);
       _replReady = false;
       _programRunning = true;
       await _waitRaw(M5Repl.accepted, timeout);
       if (!waitForResult) return null;
-      await _waitRaw((b) => M5Repl.result(b) != null, timeout);
+      final done = _waitRaw((b) => M5Repl.result(b) != null, timeout);
+      if (cancel == null) {
+        await done;
+      } else {
+        await Future.any([done, cancel.future]);
+        if (cancel.isCompleted && M5Repl.result(_raw) == null) {
+          done.ignore();
+          return null; // נקטעה — הפקודה הבאה בתור שולחת Ctrl-C, וה-finally בבקר עוצר את המנועים
+        }
+      }
       return M5Repl.result(_raw);
     });
     _lock = job.then((_) {
@@ -500,8 +533,42 @@ class M5BleController extends RobotController {
 
   DateTime lastMotion = DateTime.fromMillisecondsSinceEpoch(0);
 
+  /// תוכנית תנועה שמחכים לסיום שלה (פנייה במעלות / רצף). פקודה חדשה או עצירה קוטעות אותה מיד.
+  Completer<void>? _program;
+  void _cancelProgram() {
+    final c = _program;
+    _program = null;
+    if (c != null && !c.isCompleted) c.complete();
+  }
+
+  /// עד מתי נסיעה מוגבלת בזמן עוד יכולה לרוץ בבקר.
+  DateTime _timedUntil = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// מריץ תוכנית תנועה ומחכה לסיום. אם הרובוט עוד נוסע — קודם עוצרים אותו: העלאת תוכנית ארוכה לוקחת
+  /// כשנייה, ובזמן הזה הוא היה ממשיך לנסוע ישר. מחזיר null אם נקטעה.
+  Future<ReplResult?> _runMotionProgram(String code, Duration timeout) async {
+    final gen = _stopGeneration;
+    lastMotion = DateTime.now();
+    _pendingMotion = null;
+    _cancelProgram();
+    final me = _program = Completer<void>();
+    final moving = DateTime.now().isBefore(_timedUntil);
+    _timedUntil = DateTime.fromMillisecondsSinceEpoch(0);
+    try {
+      if (moving) await _exec(M5Repl.stopAll, waitForResult: true, timeout: const Duration(seconds: 4), gen: gen, cancel: me);
+      final r = await _exec(code, waitForResult: true, timeout: timeout, gen: gen, cancel: me);
+      if (r == null && !_linked) throw Exception('החיבור לרובוט נותק');
+      _learnTurns(r?.stdout ?? '');
+      return r;
+    } finally {
+      if (identical(_program, me)) _program = null;
+    }
+  }
+
   Future<void> _motion(int m1, int m2, double secs) async {
     lastMotion = DateTime.now();
+    _cancelProgram();
+    _timedUntil = lastMotion.add(Duration(milliseconds: (secs * 1000).round() + 1000));
     _pendingMotion = (m1, m2, secs, _stopGeneration);
     if (_motionLoop) return; // הלולאה שרצה תשלח את הפקודה העדכנית
     _motionLoop = true;
@@ -569,8 +636,9 @@ class M5BleController extends RobotController {
 
   Future<bool> _startDriver() async {
     if (fastMode) return true;
-    if (driverUnsupported || _char == null) return false;
+    if (driverUnsupported || !_linked) return false;
     _requireMotion();
+    _cancelProgram();
     _driverReady = false;
     _driverCode = M5Driver.program(M5Ports.led);
     _driverActive = true;
@@ -674,38 +742,63 @@ class M5BleController extends RobotController {
         _log('פנייה: יעד ${t.round()}° גלגל, בפועל ${a.round()}° → תיקון תנופה ${config.turnLead.toStringAsFixed(1)}°');
       }
     }
+    for (final m in RegExp(r'RKM:(-?\d+):(-?\d+):(\d+)').allMatches(out)) {
+      final a = int.parse(m.group(1)!).abs(), b = int.parse(m.group(2)!).abs();
+      turnByTime = a < 2 && b < 2;
+      _log(turnByTime! ? 'פנייה לפי זמן (המקודדים לא זזו), יעד ${m.group(3)}° גלגל' : 'פנייה לפי מקודד: M1=$a° M2=$b°, יעד ${m.group(3)}°');
+    }
     if (changed) onConfigLearned?.call();
   }
 
-  Future<void> _precise(String call, Duration timeout) async {
+  /// איך נמדדה הפנייה האחרונה: true = לפי זמן (אין מקודד שעובד), false = לפי מקודד, null = עוד לא פנינו.
+  bool? turnByTime;
+
+  Future<ReplResult?> _precise(String call, Duration timeout, {String? program}) async {
     _requireMotion();
-    lastMotion = DateTime.now();
-    final gen = _stopGeneration;
-    _pendingMotion = null;
     _log('precise $call');
-    final r = await _exec(M5Motion.program(call), waitForResult: true, timeout: timeout, gen: gen);
-    _learnTurns(r?.stdout ?? '');
+    final r = await _runMotionProgram(program ?? M5Motion.program(call), timeout);
     final err = r?.stderr ?? '';
+    if (err.contains('KeyboardInterrupt')) return null; // נעצר באמצע בכוונה
     if (err.contains('NO_ENCODER')) throw Exception('למנוע אין מקודד — סיבוב לפי מעלות עובד רק עם מנוע BE-3581');
     if (err.contains('ENCODER_STALLED')) throw Exception('הגלגל לא זז (נתקע, או שאין לו מקודד)');
     if (err.trim().isNotEmpty) throw Exception('שגיאה בבקר: ${err.trim().split('\n').last}');
+    return r;
+  }
+
+  /// פונקציית הפנייה כבר בזיכרון הבקר → פנייה מתחילה כמעט מיד, בלי להעלות אותה שוב.
+  bool _turnLoaded = false;
+
+  /// טוען מראש את פונקציית הפנייה (כשנכנסים למשחק עם רובוט מחובר). הרובוט לא זז.
+  Future<void> prepareTurns() async {
+    if (_turnLoaded || !_linked || !motionEnabled) return;
+    final r = await _exec(M5Motion.turnPreload, waitForResult: true, gen: _stopGeneration);
+    if (r != null && r.ok) _turnLoaded = true;
   }
 
   /// מריץ תוכנית שלמה בבקר ומחכה שתסתיים (רצף פעולות בתזמון מדויק — בלי השהיות בין צעדים).
   Future<void> runAndWait(String code, {Duration timeout = const Duration(seconds: 40)}) async {
     _requireMotion();
-    lastMotion = DateTime.now();
-    _pendingMotion = null;
     _log('run program (${code.length} bytes)');
-    final r = await _exec(code, waitForResult: true, timeout: timeout, gen: _stopGeneration);
-    _learnTurns(r?.stdout ?? '');
+    final r = await _runMotionProgram(code, timeout);
     final err = r?.stderr ?? '';
     if (err.contains('NO_ENCODER')) throw Exception('למנוע אין מקודד — סיבוב לפי מעלות עובד רק עם מנוע BE-3581');
     if (err.trim().isNotEmpty && !err.contains('KeyboardInterrupt')) throw Exception('שגיאה בבקר: ${err.trim().split('\n').last}');
   }
 
   /// פנייה במקום במעלות (חיובי = ימינה). מחכה עד שהרובוט סיים.
-  Future<void> turnDegrees(double deg) => _precise(M5Motion.turnCall(config, deg), const Duration(seconds: 12));
+  Future<void> turnDegrees(double deg) async {
+    final gen = _stopGeneration;
+    final call = M5Motion.turnCall(config, deg);
+    final timeout = Duration(seconds: 12 + M5Motion.turnSeconds(M5Motion.turnSpeed(config), config.turnMotorDegrees(deg)).ceil());
+    if (_turnLoaded) {
+      final r = await _precise(call, timeout, program: M5Motion.turnShort(call));
+      if (r == null || !r.stdout.contains('RKNEED')) return;
+      _turnLoaded = false; // הבקר אותחל — מעלים שוב את הכול
+      if (gen != _stopGeneration) return; // בינתיים עצרו
+    }
+    final r = await _precise(call, timeout, program: M5Motion.turnFull(call));
+    if (r != null) _turnLoaded = true;
+  }
 
   /// נסיעה ישרה מסונכרנת למרחק (ס״מ, שלילי = אחורה).
   Future<void> driveCm(double cm) => _precise(M5Motion.driveCmCall(config, cm), Duration(seconds: 8 + (cm.abs() / 5).round()));
@@ -732,7 +825,9 @@ class M5BleController extends RobotController {
   Future<void> stop() async {
     _stopGeneration++;
     _driverActive = false;
-    if (_char == null) return;
+    _timedUntil = DateTime.fromMillisecondsSinceEpoch(0);
+    _cancelProgram(); // פנייה/רצף שרצים — משחררים את התור כדי שהעצירה תצא עכשיו ולא בסוף התוכנית
+    if (!_linked) return;
     _log('STOP');
     _pendingMotion = null; // תנועה שחיכתה — מבוטלת
     // לא עוקפים את התור: שליחה במקביל מערבבת בייטים והבקר "לא עונה".
@@ -759,6 +854,7 @@ class M5BleController extends RobotController {
     _char = null;
     _replReady = false;
     _programRunning = false;
+    _cancelProgram(); // לא מחכים לתשובה מבקר שכבר לא מחובר
     onLinkLost?.call();
     if (_userClosed) return;
     _log('החיבור נותק — המנועים בבקר עוצרים בסוף התוכנית הנוכחית');

@@ -100,6 +100,17 @@ class GestureEngine {
 
   void resume() => _paused = false;
 
+  /// פעולה שלמה (ריקוד, פנייה מכרטיס, פקודה קולית) מחליפה את התנועה הנוכחית: שוכחים אותה בלי לשלוח "עצור",
+  /// אחרת העצירה של התנועה הקודמת קוטעת את הפעולה החדשה אחרי פחות מחצי שנייה.
+  void reset() {
+    _current = null;
+    _candidate = Gesture.none;
+    _count = 0;
+  }
+
+  /// רואים סימן בזמן שהמנוע לא מקבל מסגרות (פעולה שלמה רצה) — שלא ייחשב "אין יד" כשהיא מסתיימת.
+  void touch(DateTime now) => _lastHand = now;
+
   void _emit(RobotCommand cmd, DateTime now) {
     _current = cmd;
     _lastChange = now;

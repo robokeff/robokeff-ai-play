@@ -24,7 +24,7 @@ const actionInfo = <RobotAction, ActionInfo>{
   RobotAction.armsUp: ActionInfo('ידיים למעלה', '🙌', 1000, [CardStep(_s, 1000)]),
   RobotAction.jump: ActionInfo('קפיצה', '⤴', 800, [CardStep(_f, 350, 1), CardStep(_s, 300)]),
   RobotAction.dance: ActionInfo('ריקוד', '💃', 2000, [CardStep(_l, 400), CardStep(_r, 800), CardStep(_l, 400), CardStep(_f, 300)]),
-  RobotAction.spin: ActionInfo('סיבוב', '🔄', 1400, [CardStep(_r, 1400)]),
+  RobotAction.spin: ActionInfo('סיבוב', '🔄', 1400, [CardStep(_r, 1400, 0.8, 360)]),
   RobotAction.nod: ActionInfo('הנהון', '🙂', 900, [CardStep(_f, 150, 0.4), CardStep(_s, 150), CardStep(_f, 150, 0.4)]),
   RobotAction.beep: ActionInfo('צפצוף', '🔔', 400, [CardStep(_s, 400)]),
   RobotAction.forwardNonStop: ActionInfo('קדימה בלי הגבלה', '⏫', 900, [CardStep(_f, 900)]),

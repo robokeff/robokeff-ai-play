@@ -98,7 +98,7 @@ class _M5DriveSettingsState extends State<M5DriveSettings> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
             child: Column(children: [
-              Text('בדיקת כיוונים: קדימה/אחורה חצי שנייה · פניות 90° לפי המידות והמהירות', style: TextStyle(color: RK.muted, fontSize: 13)),
+              Text('בדיקת כיוונים: מניחים את הרובוט על הרצפה. קדימה/אחורה חצי שנייה · פניות 90°', style: TextStyle(color: RK.muted, fontSize: 13)),
               const SizedBox(height: 6),
               Row(children: [
                 for (final (icon, label, f) in [
@@ -112,12 +112,17 @@ class _M5DriveSettingsState extends State<M5DriveSettings> {
                       padding: const EdgeInsets.symmetric(horizontal: 2),
                       child: OutlinedButton(
                         style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 10)),
-                        onPressed: () => f().catchError((_) {}),
+                        onPressed: () => f().then((_) {
+                          if (mounted) setState(() {});
+                        }).catchError((Object e) {
+                          if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('הרובוט לא ביצע: $e')));
+                        }),
                         child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(icon), Text(label, style: const TextStyle(fontSize: 12))]),
                       ),
                     ),
                   ),
               ]),
+              TurnCalibrator(onChanged: _changed),
             ]),
           ),
         _PortsTile(onChanged: widget.onChanged),
@@ -261,6 +266,67 @@ class _PortsTileState extends State<_PortsTile> {
 }
 
 
+/// כיול פנייה בלחיצה אחת: מפנים את הרובוט 90°, מסתכלים כמה הוא באמת פנה, ובוחרים. האפליקציה מתקנת לבד.
+class TurnCalibrator extends StatefulWidget {
+  final VoidCallback onChanged;
+  const TurnCalibrator({super.key, required this.onChanged});
+  @override
+  State<TurnCalibrator> createState() => _TurnCalibratorState();
+}
+
+class _TurnCalibratorState extends State<TurnCalibrator> {
+  static const _seen = [20, 45, 60, 75, 90, 120, 150, 180, 270];
+  String? _msg;
+
+  void _pick(int deg) {
+    final c = app.m5.config;
+    final before = c.turnCal;
+    c.calibrateTurn(deg.toDouble());
+    final String m;
+    if (deg == 90) {
+      m = 'מצוין! הכיול נשאר ${c.turnCal.toStringAsFixed(2)}';
+    } else if (c.turnCal == before) {
+      m = 'הכיול כבר בקצה הטווח (${c.turnCal.toStringAsFixed(2)}). בודקים סוללה, ומידות גלגל ורוחב למטה.';
+    } else {
+      m = 'תוקן: ${before.toStringAsFixed(2)} ← ${c.turnCal.toStringAsFixed(2)}. לוחצים שוב "שמאלה 90°" ובודקים.';
+    }
+    setState(() => _msg = m);
+    widget.onChanged();
+  }
+
+  void _reset() {
+    app.m5.config.turnCal = 1;
+    setState(() => _msg = 'הכיול חזר ל-1.00');
+    widget.onChanged();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final byTime = app.m5.turnByTime;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Text('לחצתם "שמאלה 90°". כמה הרובוט פנה באמת?', style: TextStyle(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 6),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final d in _seen) ActionChip(label: Text(d == 90 ? '90° ✓' : '$d°'), onPressed: () => _pick(d)),
+          ActionChip(avatar: const Icon(Icons.restart_alt, size: 18), label: const Text('איפוס'), onPressed: _reset),
+        ]),
+        if (_msg != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_msg!, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+        if (byTime != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+                byTime
+                    ? 'הגלגלים לא מדווחים כמה הסתובבו, לכן הפנייה נמדדת לפי זמן. היא תלויה ברצפה ובסוללה, וכדאי לכייל כשהסוללה טעונה.'
+                    : 'הפנייה נמדדת לפי המקודד שבגלגלים.',
+                style: TextStyle(color: RK.muted, fontSize: 12)),
+          ),
+      ]),
+    );
+  }
+}
+
 /// מידות הרובוט לפניות במעלות ולנסיעה למרחק: קוטר גלגל, רוחב בין הגלגלים, כיול.
 class _GeometryTile extends StatefulWidget {
   final VoidCallback onChanged;
@@ -312,7 +378,7 @@ class _GeometryTileState extends State<_GeometryTile> {
         const SizedBox(height: 6),
         _slider('קוטר גלגל', ' ס״מ', c.wheelCm, 3, 12, 90, (v) => c.wheelCm = v),
         _slider('רוחב בין הגלגלים', ' ס״מ', c.trackCm, 5, 30, 50, (v) => c.trackCm = v),
-        _slider('כיול פנייה', '', c.turnCal, 0.5, 2.0, 30, (v) => c.turnCal = v),
+        _slider('כיול פנייה', '', c.turnCal, M5MotorConfig.minTurnCal, M5MotorConfig.maxTurnCal, 114, (v) => c.turnCal = v),
         Text('הרובוט מסתובב פחות מדי? מגדילים את הכיול. יותר מדי? מקטינים.', style: TextStyle(color: RK.muted, fontSize: 12)),
         Text('פנייה ונסיעה מדויקות וסיבוב M1/M2 לפי מעלות — עם מנוע BE-3581 (מקודד). בלי מקודד הפנייה נעשית לפי זמן משוער.',
             style: TextStyle(color: RK.muted, fontSize: 12)),

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'dart:ui' show Rect, Size;
 
 import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_barcode_scanning/google_mlkit_barcode_scanning.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
@@ -61,6 +62,10 @@ class VisionHub {
   bool frontCamera = true;
   final _out = StreamController<VisionResult>.broadcast();
   Stream<VisionResult> get results => _out.stream;
+
+  /// לבדיקות: מסגרת זיהוי מדומה.
+  @visibleForTesting
+  void addForTest(VisionResult r) => _out.add(r);
   bool get ready => controller?.value.isInitialized ?? false;
 
   HandLandmarkerPlugin? _hand;
@@ -243,7 +248,12 @@ class VisionHub {
             double n(String k, [double d = 0]) => (f[k] as num?)?.toDouble() ?? d;
             // Vision רואה את התמונה המשוקפת (מצלמה קדמית) — הופכים סימנים/צדדים כדי שיתאים ל-ML Kit
             final m = frontCamera ? -1.0 : 1.0;
-            final roll = n('roll') * m, yaw = n('yaw') * m, pitch = n('pitch');
+            // הטיה לפי העיניים (התמונה כאן משוקפת → הופכים); בלי עיניים — הזווית של Vision
+            final eyes = (f['pts'] as Map?) ?? const {};
+            Pt? eye(String k) => eyes[k] is List && (eyes[k] as List).length >= 2
+                ? Pt(((eyes[k] as List)[0] as num).toDouble() * image.height, ((eyes[k] as List)[1] as num).toDouble() * image.width)
+                : null;
+            final roll = (leanFromEyes(eye('le'), eye('re')) ?? n('roll')) * m, yaw = n('yaw') * m, pitch = n('pitch');
             final le = (f[frontCamera ? 'rightEye' : 'leftEye'] as num?)?.toDouble();
             final re = (f[frontCamera ? 'leftEye' : 'rightEye'] as num?)?.toDouble();
             final g = mode == CameraMode.face
@@ -285,12 +295,18 @@ class VisionHub {
             _out.add(const VisionResult(Gesture.none, detail: 'לא רואים פנים'));
           } else {
             final f = faces.first;
+            Pt? eye(FaceLandmarkType t) {
+              final q = f.landmarks[t]?.position;
+              return q == null ? null : Pt(q.x.toDouble(), q.y.toDouble());
+            }
+            // ב-ML Kit זווית Z חיובית = נגד כיוון השעון, כלומר הראש נוטה לשמאל התמונה — לכן מינוס
+            final lean = leanFromEyes(eye(FaceLandmarkType.leftEye), eye(FaceLandmarkType.rightEye)) ?? -(f.headEulerAngleZ ?? 0);
             final g = mode == CameraMode.face
-                ? classifyFace(roll: f.headEulerAngleZ ?? 0, pitch: f.headEulerAngleX ?? 0, yaw: f.headEulerAngleY ?? 0, mirrored: frontCamera)
+                ? classifyFace(roll: lean, pitch: f.headEulerAngleX ?? 0, yaw: f.headEulerAngleY ?? 0, mirrored: frontCamera)
                 : classifyExpression(smile: f.smilingProbability, leftEye: f.leftEyeOpenProbability, rightEye: f.rightEyeOpenProbability);
             _out.add(VisionResult(g,
                 detail: _faceDetail(g),
-                headTilt: headTiltFromRoll(f.headEulerAngleZ ?? 0, mirrored: frontCamera),
+                headTilt: headTiltFromRoll(lean, mirrored: frontCamera),
                 faceBox: _normBox(f.boundingBox, image, c)));
           }
         case CameraMode.pose || CameraMode.jump when Platform.isIOS:
@@ -455,8 +471,8 @@ class VisionHub {
         Gesture.handLeft => 'הראש פונה שמאלה',
         Gesture.handRight => 'הראש פונה ימינה',
         Gesture.fist => 'מסתכלים למטה',
-        Gesture.openHand => mode == CameraMode.face ? 'ראש ישר' : 'חיוך!',
-        Gesture.none => 'רואים פנים',
+        Gesture.openHand => 'מבט למעלה',
+        Gesture.none => 'ראש ישר',
       };
 
   /// מסגרת מ-ML Kit (פיקסלים בתמונה המסובבת) → 0..1 כמו שרואים בתצוגה (משוקפת במצלמה קדמית).

@@ -15,6 +15,7 @@ import '../game_engine/hand_magic_game.dart';
 import '../game_engine/rules.dart';
 import '../gesture_rules/gesture.dart';
 import '../gesture_rules/gesture_engine.dart';
+import '../gesture_rules/program_watch.dart';
 import '../main.dart';
 import '../diagnostics/error_journal.dart';
 import '../robot_transport/humanoid.dart';
@@ -43,7 +44,9 @@ class HandMagicScreen extends StatefulWidget {
   final bool useM5;
   final CameraMode mode;
   final bool startJoystick;
-  const HandMagicScreen({super.key, required this.useM5, this.mode = CameraMode.hand, this.startJoystick = false});
+  /// לבדיקות: מקור זיהוי מדומה במקום מצלמה.
+  final VisionHub? hub;
+  const HandMagicScreen({super.key, required this.useM5, this.mode = CameraMode.hand, this.startJoystick = false, this.hub});
   @override
   State<HandMagicScreen> createState() => _HandMagicScreenState();
 }
@@ -51,7 +54,7 @@ class HandMagicScreen extends StatefulWidget {
 class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingObserver {
   final robot = VirtualRobot();
   late final game = HandMagicGame(robot);
-  final tracker = VisionHub();
+  late final tracker = widget.hub ?? VisionHub();
   late GestureEngine engine;
   late CameraMode _mode = widget.mode;
   // דמות אדם
@@ -166,7 +169,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
         final custom = r.card != null ? app.cardActions[r.card!.code] : null;
         final cardProg = r.card != null ? app.cardPrograms[r.card!.code] : null;
         if (r.card != null) {
-          if (_m5 && app.showCardNames) app.m5.showText(r.card!.name, seconds: 0.25).catchError((_) {});
+          if (_m5 && app.showCardNames && !_programRunning) app.m5.showText(r.card!.name, seconds: 0.25).catchError((_) {});
           if (cardProg != null && cardProg.isNotEmpty) {
             _runBlocks(cardProg, r.card!.name);
           } else if (custom != null && custom.isNotEmpty) {
@@ -181,7 +184,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
             ((app.cardActions[_lastCardCode!]?.isNotEmpty ?? false) || (app.cardPrograms[_lastCardCode!]?.isNotEmpty ?? false));
         if (r.card != null) _lastCardCode = r.card!.code;
         _gesture = hasCustom ? Gesture.none : r.gesture;
-        if (_programRunning) return; // תוכנית רצה — לא מערבבים
+        if (_programRunning) return _watchProgram(_gesture); // תוכנית רצה — רק "עצור" נכנס
         if (_mode == CameraMode.ball && _follow) return; // במעקב: ההיגוי הרציף שולט (לא המחוות)
         _feed(_gesture);
       });
@@ -212,12 +215,37 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     engine.feed(isProgram ? Gesture.none : g, DateTime.now());
   }
 
+  // ---- סימנים בזמן שפעולה שלמה רצה ----
+  final _watch = ProgramWatch();
+
+  /// מתחילה פעולה שלמה. [keepSign]: הפעולה באה מהסימן שמחזיקים עכשיו (פנייה של 90°) — שלא תחזור על עצמה.
+  void _beginProgram({bool keepSign = false}) {
+    _programRunning = true;
+    _watch.start(_gesture);
+    if (!keepSign) engine.reset();
+  }
+
+  void _watchProgram(Gesture g) {
+    if (g != Gesture.none) engine.touch(DateTime.now());
+    // במצב גוף "ידיים למטה" זו העמידה הרגילה אחרי כל תנועה — לא קוטעים בגללה. לעצור באמצע: ידיים שלובות.
+    final isStop = engine.mapping.commandFor(g) == RobotCommand.stop && !(_mode == CameraMode.pose && g == Gesture.fist);
+    final wasReleased = _watch.released;
+    if (_watch.feed(g, isStop: isStop)) {
+      _stopAll('✋ עצור');
+      return;
+    }
+    if (_watch.released && !wasReleased) {
+      engine.reset(); // הורידו את הסימן — מותר להראות אותו שוב
+      _fired = Gesture.none;
+    }
+  }
+
   /// הרובוט נצבע בצבע שמראים; ברובוט M5 גם הנורה מתחלפת (רק כשהצבע משתנה).
   void _paintRobot(int argb) {
     _robotColor = Color(argb);
     final r = (argb >> 16) & 0xFF, g = (argb >> 8) & 0xFF, b = argb & 0xFF;
     final code = r > g && r > b ? 1 : (g > b ? 2 : 3);
-    if (_m5 && code != _lastLed) {
+    if (_m5 && code != _lastLed && !_programRunning) {
       _lastLed = code;
       app.m5.setLight(r, g, b).catchError((_) {});
     }
@@ -245,7 +273,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     final now = DateTime.now();
     final dt = now.difference(_lastTick);
     _lastTick = now;
-    engine.tick(now);
+    if (!_programRunning) engine.tick(now); // פעולה שלמה נעצרת לבד; עצירה מאוחרת של התנועה הקודמת הייתה קוטעת אותה
     _joyTick();
     _nonStopTick();
     _followTick();
@@ -283,6 +311,14 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
       } else {
         return; // היד יצאה מהתמונה — ממשיכים לנסוע עד שמראים עצירה
       }
+    }
+    // ברובוט האמיתי: סימן "ימינה"/"שמאלה" = פנייה אחת של 90°, גם אם מורידים את היד מיד. לפנייה נוספת מראים שוב.
+    // (כדור: היגוי רציף לעבר הכדור, לכן שם הפנייה נמשכת כל עוד הוא בצד)
+    if ((cmd == RobotCommand.turnLeft || cmd == RobotCommand.turnRight) && _mode != CameraMode.ball && _m5 && app.m5.isConnected) {
+      if (!refresh) {
+        _runActions([cmd == RobotCommand.turnLeft ? RobotAction.left90 : RobotAction.right90], signName(_gesture, _mode.name), keepSign: true);
+      }
+      return;
     }
     const d = Duration(milliseconds: 1200);
     if (_figure) {
@@ -358,13 +394,16 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     if (_emergency || _programRunning) return;
     final token = ++_programToken;
     setState(() {
-      _programRunning = true;
+      _beginProgram();
       _toast = '${card.name}!';
     });
     Future.delayed(const Duration(milliseconds: 1400), () {
       if (mounted) setState(() => _toast = null);
     });
-    if (card.beep && _m5) app.m5.playSound(1047).catchError((_) {});
+    // ברובוט האמיתי: כל הכרטיס נשלח כתוכנית אחת (פניות בזווית מדויקת). במסך — אנימציה במקביל.
+    final robotJob = _m5 && app.m5.isConnected
+        ? _robotProgram(BlockPython(app.m5.config).compileSteps(card.steps, beep: card.beep), card.name, token)
+        : null;
     for (final step in card.steps) {
       if (token != _programToken || !mounted) break;
       final d = Duration(milliseconds: step.ms);
@@ -381,7 +420,6 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
           case RobotCommand.stop:
             human.stand();
         }
-        if (_m5) _sendStep(step, d);
         await Future<void>.delayed(d);
         continue;
       }
@@ -397,17 +435,18 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
         case RobotCommand.stop:
           robot.stop();
       }
-      if (_m5) _sendStep(step, d);
       await Future<void>.delayed(d);
     }
+    if (token != _programToken) return; // נעצר או הוחלף
     robot.stop();
     human.stand();
-    if (_m5 && token == _programToken) _sendToM5(RobotCommand.stop);
+    await robotJob; // הרובוט האמיתי מסיים בקצב שלו
+    if (token != _programToken) return;
     if (mounted) setState(() => _programRunning = false);
   }
 
   /// מריץ רצף פעולות שהילד בחר (כלל ברמה 1 או 2) על הדמות/הרכב ועל M5.
-  Future<void> _runActions(List<RobotAction> acts, String sign, {bool preempt = false}) async {
+  Future<void> _runActions(List<RobotAction> acts, String sign, {bool preempt = false, bool keepSign = false}) async {
     if (_emergency || acts.isEmpty) return;
     _cancelNonStop(); // פעולה חדשה מחליפה נסיעה בלי הגבלה
     // פקודה קולית מחליפה את מה שרץ (הבקר קוטע את התוכנית הקודמת) — לא מתעלמים ממנה
@@ -419,7 +458,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     }
     final token = ++_programToken;
     setState(() {
-      _programRunning = true;
+      _beginProgram(keepSign: keepSign);
       _toast = acts.map((a) => actionInfo[a]!.name).join(' ← ');
     });
     Future.delayed(const Duration(milliseconds: 1600), () {
@@ -428,10 +467,14 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     // ברובוט האמיתי: כל הרצף נשלח כתוכנית אחת שרצה בבקר בתזמון מדויק (שליחה צעד-צעד מאחרת
     // ומקבלת "עצור" לפני שהצעד מספיק לקרות). במסך — אנימציה במקביל.
     final robotActs = acts.takeWhile((a) => !nonStopActions.containsKey(a)).toList();
-    Future<void>? robotJob;
+    Future<bool>? robotJob;
     if (_m5 && app.m5.isConnected && robotActs.isNotEmpty) {
-      final code = BlockPython(app.m5.config).compile([for (final a in robotActs) Block(BlockType.action, action: a)]);
-      robotJob = app.m5.runAndWait(code);
+      if (robotActs.length == 1 && blockTurns.containsKey(robotActs.single)) {
+        robotJob = _robotRun(() => app.m5.turnDegrees(blockTurns[robotActs.single]!), sign, token); // פנייה בודדת — מתחילה מהר יותר
+      } else {
+        final code = BlockPython(app.m5.config).compile([for (final a in robotActs) Block(BlockType.action, action: a)]);
+        robotJob = _robotProgram(code, sign, token);
+      }
     }
     final perStep = _m5 && robotJob == null; // רק אם אין חיבור לתוכנית שלמה
     RobotCommand? thenNonStop;
@@ -493,19 +536,8 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     }
     // מחכים שהרובוט האמיתי יסיים את התוכנית (היא נעצרת לבד בסוף)
     if (robotJob != null) {
-      try {
-        await robotJob.timeout(const Duration(seconds: 45));
-        if (sign == 'קול' || preempt) _toast2('🤖 ✓');
-      } on PendingHardwareVerification {
-        _m5Note = 'הבקר מחובר, אבל "הרובוט האמיתי זז" כבוי. לוחצים "להפעיל רובוט" למעלה.';
-        _toast2('🤖 "הרובוט האמיתי זז" כבוי');
-      } catch (e) {
-        ErrorJournal.record('פעולה ($sign) לא בוצעה ברובוט: $e', category: 'voice');
-        if (mounted && token == _programToken) {
-          setState(() => _m5Note = 'הרובוט לא ביצע: $e');
-          _toast2('🤖 לא בוצע: $e');
-        }
-      }
+      final ok = await robotJob;
+      if (ok && preempt && token == _programToken) _toast2('🤖 ✓');
     }
     if (thenNonStop != null && token == _programToken) {
       if (mounted) setState(() => _programRunning = false);
@@ -517,6 +549,27 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     human.stand();
     if (perStep) _sendToM5(RobotCommand.stop);
     if (mounted) setState(() => _programRunning = false);
+  }
+
+  /// שולח לרובוט תוכנית שלמה ומחכה שתסתיים. true = בוצעה. השגיאות מוצגות כאן.
+  Future<bool> _robotProgram(String code, String sign, int token, {Duration timeout = const Duration(seconds: 45)}) =>
+      _robotRun(() => app.m5.runAndWait(code, timeout: timeout), sign, token);
+
+  Future<bool> _robotRun(Future<void> Function() job, String sign, int token) async {
+    try {
+      await job();
+      return true;
+    } on PendingHardwareVerification {
+      _m5Note = 'הבקר מחובר, אבל "הרובוט האמיתי זז" כבוי. לוחצים "להפעיל רובוט" למעלה.';
+      if (mounted) _toast2('🤖 "הרובוט האמיתי זז" כבוי');
+    } catch (e) {
+      ErrorJournal.record('פעולה ($sign) לא בוצעה ברובוט: $e', category: 'voice');
+      if (mounted && token == _programToken) {
+        setState(() => _m5Note = 'הרובוט לא ביצע: $e');
+        _toast2('🤖 לא בוצע: $e');
+      }
+    }
+    return false;
   }
 
   Future<void> _sendStepsInOrder(List<CardStep> steps, int token) async {
@@ -559,6 +612,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     if (m != CameraMode.ball && _follow) _setFollow(false);
     _programToken++;
     _programRunning = false;
+    _blockRunner?.cancel();
     engine.forceStop(DateTime.now());
     robot.stop();
     human.stand();
@@ -585,27 +639,26 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     if (_emergency || _programRunning || blocks.isEmpty) return;
     final token = ++_programToken;
     setState(() {
-      _programRunning = true;
+      _beginProgram();
       _toast = '🧩 $label';
     });
     Future.delayed(const Duration(milliseconds: 1400), () {
       if (mounted && _toast == '🧩 $label') setState(() => _toast = null);
     });
     final target = app.soundTarget; // 0 שניהם, 1 טלפון, 2 רובוט
+    Future<bool>? robotJob;
     if (_m5 && app.m5.isConnected) {
       final robotBlocks = target == 1 ? withoutSound(blocks) : blocks;
-      app.m5.runProgram(BlockPython(app.m5.config).compile(robotBlocks)).catchError((Object e) {
-        if (mounted) setState(() => _m5Note = 'הרובוט החזיר שגיאה: $e');
-      });
+      robotJob = _robotProgram(BlockPython(app.m5.config).compile(robotBlocks), label, token, timeout: const Duration(seconds: 90));
     }
     final runner = BlockRunner(_GameHost(this, phoneSound: target != 2), maxTime: const Duration(seconds: 60));
     _blockRunner = runner;
     await runner.run(blocks);
-    if (!mounted) return;
-    if (token == _programToken) {
-      robot.stop();
-      human.stand();
-    }
+    if (!mounted || token != _programToken) return; // נעצר או הוחלף
+    robot.stop();
+    human.stand();
+    await robotJob; // הרובוט האמיתי מסיים בקצב שלו (פנייה מדויקת ארוכה מהאנימציה)
+    if (!mounted || token != _programToken) return;
     setState(() => _programRunning = false);
   }
 
@@ -627,7 +680,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
 
   /// ההבעה שמוצגת מתחלפת רק אחרי כמה פריימים יציבים, ואז גם נשלחת לבקר.
   void _exprTick() {
-    if (_mode != CameraMode.expressions || !_faceSeen) return;
+    if (_mode != CameraMode.expressions || !_faceSeen || _programRunning) return;
     final g = _gesture;
     if (g != _exprCand) {
       _exprCand = g;
@@ -821,6 +874,7 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
 
   void _startNonStop(RobotCommand cmd) {
     _nonStop = cmd;
+    engine.reset(); // כדי שאגרוף יעצור גם אם הסימן האחרון לפני הנסיעה היה "עצור"
     _nonStopSent = DateTime.fromMillisecondsSinceEpoch(0);
     _toast2(cmd == RobotCommand.forward ? '⏫ קדימה עד שעוצרים' : '⏬ אחורה עד שעוצרים');
   }
@@ -1254,8 +1308,9 @@ class _HandMagicScreenState extends State<HandMagicScreen> with WidgetsBindingOb
     if (_m5) app.m5.fastLed(code).catchError((_) {});
   }
 
-  /// בשלט עם רובוט אמיתי: מפעילים מראש את השלט המהיר.
+  /// בשלט עם רובוט אמיתי: מפעילים מראש את השלט המהיר. במשחק מצלמה: טוענים מראש את הפנייה המדויקת.
   void _warmDriver() {
+    if (!_joy && app.m5.isConnected && app.m5.motionEnabled) app.m5.prepareTurns().catchError((_) {});
     if (_joy && app.m5.isConnected && app.m5.motionEnabled) {
       app.m5.ensureDriver().then((_) {
         if (mounted) setState(() {});

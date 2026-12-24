@@ -272,6 +272,15 @@ class M5MotorConfig {
     return true;
   }
 
+  /// טווח הכיול. רחב, כי רובוט בלי מקודד יכול לפנות רבע ממה שביקשו.
+  static const minTurnCal = 0.3, maxTurnCal = 6.0;
+
+  /// ביקשנו [wanted] מעלות והרובוט פנה בפועל [measured] → מתקנים את הכיול לפי היחס.
+  void calibrateTurn(double measured, {double wanted = 90}) {
+    if (measured <= 0 || wanted <= 0) return;
+    turnCal = double.parse((turnCal * wanted / measured).clamp(minTurnCal, maxTurnCal).toStringAsFixed(2));
+  }
+
   M5MotorConfig(
       {this.leftPort = 1,
       this.invertLeft = false,
@@ -410,58 +419,71 @@ class M5Motion {
  finally:motor.SetMotorStop(1);motor.SetMotorStop(2)
 ''';
 
-  /// פנייה במקום: [v] = המהירות מהסרגל, [T] = מעלות גלגל ליעד, [L] = תיקון תנופה (נלמד).
+  /// פנייה במקום: [v] = המהירות מהסרגל, [T] = מעלות גלגל ליעד, [L] = תיקון תנופה (נלמד),
+  /// [S] = כמה שניות לסובב כשאין מקודד שעובד (turnSeconds).
   /// שני הגלגלים מסונכרנים, האטה לקראת היעד (לא מתחת לכוח שמזיז את הרובוט), ואם הגלגלים נתקעים —
   /// מוסיפים כוח. אחרי העצירה מודדים, ואם חסר או עבר — תיקון קטן (עד 3 פעמים) עד שמגיעים ליעד.
-  static const turnHelper = '''def _rk_turn(a,b,v,T,L):
- g=getattr(motor,'GetMotorCode',None)
- motor.SetMotor(1,a*v);motor.SetMotor(2,b*v)
- if not g:
-  try:rcu.SetWaitForTime(T/(v*7.2))
-  finally:motor.SetMotorStop(1);motor.SetMotorStop(2)
-  return
- s=[g(1),g(2)];c=[a*v,b*v];k=0;bl=[0,0];d=0;q=0;p=0;M=30;f=-1
- def R():return[abs(g(1)-s[0]),abs(g(2)-s[1])]
+  /// אין מקודד, או ששני המקודדים לא זזים אחרי 0.3 שניות → משלימים את הפנייה לפי שעון הבקר.
+  /// בסוף מדפיס RKM:<מקודד 1>:<מקודד 2>:<יעד> — כדי שביומן יראו איך הפנייה נמדדה.
+  static const turnHelper = '''def _rk_turn(a,b,v,T,L,S):
+ g=getattr(motor,'GetMotorCode',None);W=rcu.SetWaitForTime
+ try:from utime import ticks_ms as C
+ except ImportError:C=None
+ E=[0,0];H=[0,0];bl=[0,0];k=0;d=0;q=0;p=0;M=30;f=-1;c=[a*v,b*v]
+ def R():
+  for i in(0,1):
+   n=g(i+1);x=n-H[i]
+   if abs(x)>180 and abs(n)<=360 and abs(H[i])<=360:x+=-360 if x>0 else 360
+   H[i]=n;E[i]+=x
+  return abs(E[0]),abs(E[1])
+ def N():return((C()-t0)&0x3fffffff)/1000 if C else k*.01
  def P():
   r=R();u=r[1] if bl[0] else r[0];y=r[0] if bl[1] else r[1]
   return u,y,(u+y)/2
  def Z():
-  motor.SetMotorStop(1);motor.SetMotorStop(2);rcu.SetWaitForTime(0.15)
+  motor.SetMotorStop(1);motor.SetMotorStop(2);W(.15)
  try:
+  try:R()
+  except Exception:g=None
+  E[0]=E[1]=0;t0=C() if C else 0
+  motor.SetMotor(1,c[0]);motor.SetMotor(2,c[1])
   while 1:
    k+=1
-   if k==25:
-    r=R();bl=[r[0]<2,r[1]<2]
-    if bl[0] and bl[1]:
-     rcu.SetWaitForTime(max(0,T/(v*7.2)-0.25));break
-   u,y,t=P()
+   if g:u,y,t=P()
+   if not any(bl)and(not g or 25<=k and N()>=.3 and min(E[0]*E[0],E[1]*E[1])<4):
+    bl=[not g or abs(E[0])<2,not g or abs(E[1])<2]
+    if all(bl):
+     while N()<S and k<9000:k+=1;W(.01)
+     break
+    u,y,t=P()
    z=T-L-t
    if z<=0:break
    w=min(100,min(v,max(M,z*.8))+p)
-   e=0 if bl[0] or bl[1] else max(-w*.4,min(w*.4,(u-y)*.6))
+   e=0 if any(bl) else max(-w*.4,min(w*.4,(u-y)*.6))
    for i,x in((0,a*int(max(M,min(100,w-e)))),(1,b*int(max(M,min(100,w+e))))):
     if x!=c[i]:motor.SetMotor(i+1,x);c[i]=x
-   if t>q+0.5:d=0;q=t
+   if t>q+.5:d=0;q=t
    else:d+=1
    if k>25 and d>30:
     p+=10;d=0
     if p>70:raise RuntimeError('ENCODER_STALLED')
-   rcu.SetWaitForTime(0.01)
+   W(.01)
   Z()
-  if not(bl[0] and bl[1]):
+  if not all(bl):
    f=P()[2]
    for j in range(3):
-    t=P()[2];z=T-t
+    z=T-P()[2]
     if abs(z)<=4:break
     h=1 if z>0 else -1;n=0
     motor.SetMotor(1,a*h*(M+p));motor.SetMotor(2,b*h*(M+p))
     while n<300:
      t=P()[2];n+=1
      if(h>0 and t>=T-2)or(h<0 and t<=T+2):break
-     rcu.SetWaitForTime(0.01)
+     W(.01)
     Z()
  finally:motor.SetMotorStop(1);motor.SetMotorStop(2)
- if f>=0 and not(bl[0] or bl[1]):print('RKT:%d:%d'%(int(f),int(T)))
+ if f>=0 and not any(bl):print('RKT:%d:%d'%(int(f),int(T)))
+ print('RKM:%d:%d:%d'%(int(E[0]),int(E[1]),int(T)))
 ''';
 
   /// מנוע אחד (M1/M2) לפי מעלות — רק למנוע BE-3581 עם מקודד.
@@ -492,14 +514,35 @@ class M5Motion {
 
   /// פנייה במעלות — במהירות שבחרו בסרגל (ההאטה לקראת היעד והתיקון הנלמד שומרים על הדיוק).
   static int turnSpeed(M5MotorConfig c) => c.turnPower.clamp(30, 100);
+
+  /// כמה זמן לסובב כשאין מקודד שעובד. עד עכשיו הזמן חושב כאילו המנוע מגיע מיד ל-720° בשנייה בכוח מלא,
+  /// ולכן הפנייה נעצרה הרבה לפני 90°. כאן: זמן התנעה, כוח שהולך על חיכוך (עד בערך 20), ומהירות על הרצפה
+  /// לפי הדיווח מהרובוט האמיתי (הזמן הישן נתן כ-25° במקום 90°). זו הערכה: היא תלויה בסוללה וברצפה,
+  /// והדיוק הסופי מגיע מהכיול ([M5MotorConfig.calibrateTurn]).
+  static double turnSeconds(int v, double motorDeg) => 0.2 + motorDeg / (3.5 * (v.clamp(30, 100) - 20));
+
   static int driveSpeed(M5MotorConfig c) => c.speed.clamp(30, 60);
 
   /// פנייה במקום: [deg] חיובי = ימינה, שלילי = שמאלה.
   static String turnCall(M5MotorConfig c, double deg) {
     final (sa, sb) = deg >= 0 ? c.signs(1, -1) : c.signs(-1, 1);
     final t = c.turnMotorDegrees(deg);
-    return '_rk_turn($sa, $sb, ${turnSpeed(c)}, ${_n(t)}, ${_n(c.turnLead.clamp(0, t * 0.25))})';
+    final v = turnSpeed(c);
+    return '_rk_turn($sa, $sb, $v, ${_n(t)}, ${_n(c.turnLead.clamp(0, t * 0.25))}, ${turnSeconds(v, t).toStringAsFixed(2)})';
   }
+
+  // ---- פנייה מהירה: פונקציית הפנייה נשארת בזיכרון הבקר, ומהפעם השנייה נשלחת רק שורה קצרה ----
+  static const turnVersion = 6; // משנים כשמשנים את turnHelper
+
+  /// טעינה מראש של פונקציית הפנייה (הרובוט לא זז).
+  static const turnPreload = 'import rcu\nimport motor\n${turnHelper}_rkv=$turnVersion\n';
+
+  /// פנייה + השארת הפונקציה בזיכרון.
+  static String turnFull(String call) => '$turnPreload$call\n';
+
+  /// פנייה כשהפונקציה כבר בבקר. אם היא לא שם (הבקר אותחל) — מדפיס RKNEED ולא זז.
+  static String turnShort(String call) =>
+      "import rcu\nimport motor\nif globals().get('_rkv')==$turnVersion:\n $call\nelse:print('RKNEED')\n";
 
   /// נסיעה ישרה מסונכרנת למרחק (ס״מ). שלילי = אחורה.
   static String driveCmCall(M5MotorConfig c, double cm) {

@@ -105,7 +105,8 @@ FingerSign? classifyFingers(List<Pt>? lm) {
   if (lm == null || lm.length < 21) return null;
   final u = fingersUp(lm);
   final (t, i, m, r, p) = (u[0], u[1], u[2], u[3], u[4]);
-  if (t && !i && !m && !r && !p) return FingerSign.thumb;
+  // "אגודל למעלה" — רק כשהוא באמת מורם מעל פרקי האצבעות. אגודל שמציץ מהצד של אגרוף = אגרוף (עצור).
+  if (t && !i && !m && !r && !p) return lm[4].y < lm[5].y - lm[0].dist(lm[9]) * 0.1 ? FingerSign.thumb : null;
   if (i && !m && !r && !p) return FingerSign.pointer;
   if (p && !i && !m && !r) return FingerSign.pinky;
   if (i && m && !r && !p) return FingerSign.two;

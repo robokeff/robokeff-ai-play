@@ -16,7 +16,7 @@ class CameraModeInfo {
 }
 
 const cameraModes = <CameraMode, CameraModeInfo>{
-  CameraMode.hand: CameraModeInfo('יד', 'הראו כף יד למצלמה', [('יד פתוחה', 'קדימה'), ('אגרוף', 'עצור'), ('יד בצד', 'פנייה')]),
+  CameraMode.hand: CameraModeInfo('יד', 'הראו כף יד למצלמה', [('יד פתוחה', 'קדימה'), ('אגרוף', 'עצור'), ('יד בצד שמאל/ימין', 'שמאלה/ימינה 90°')]),
   CameraMode.face: CameraModeInfo('פנים', 'הסתכלו למצלמה', [('מבט למעלה', 'קדימה'), ('סיבוב או הטיית ראש', 'פנייה'), ('הסתכלות למטה', 'עצור'), ('ראש ישר', 'לא זז')]),
   CameraMode.expressions: CameraModeInfo('הבעות', 'חייכו למצלמה', [('חיוך', 'קדימה'), ('עיניים עצומות', 'עצור'), ('קריצה', 'פנייה')]),
   CameraMode.pose: CameraModeInfo('גוף', 'עמדו רחוק כך שכל הגוף בתמונה (גם הרגליים)', [('שתי ידיים למעלה', 'קדימה'), ('יד אחת לצד', 'פנייה'), ('ידיים למטה', 'עצור'), ('ידיים פתוחות 180°', 'סיבוב'), ('ידיים שלובות', 'עצור'), ('הרמת רגל ימין/שמאל', 'ימינה/שמאלה')]),
@@ -248,7 +248,15 @@ Gesture ballToGesture((double, double)? ball, {bool mirrored = true}) {
 
 // ---------------- פנים ----------------
 
-/// תנועות ראש: [yaw] סיבוב ימינה/שמאלה (headEulerAngleY), [roll] הטיה לצד (Z), [pitch] הרמה/הורדה (X).
+/// הטיית הראש לפי שתי העיניים (מעלות). חיובי = הראש נוטה לצד ימין של התמונה. לא תלוי בסימן שהספרייה מחזירה.
+double? leanFromEyes(Pt? a, Pt? b) {
+  if (a == null || b == null) return null;
+  final (l, r) = a.x <= b.x ? (a, b) : (b, a);
+  if (r.x - l.x < 1e-6) return null;
+  return math.atan2(r.y - l.y, r.x - l.x) * 180 / math.pi;
+}
+
+/// תנועות ראש: [yaw] סיבוב ימינה/שמאלה (headEulerAngleY), [roll] הטיה לצד ימין של התמונה (leanFromEyes), [pitch] הרמה/הורדה (X).
 Gesture classifyFace({required double roll, required double pitch, double yaw = 0, bool mirrored = true}) {
   if (pitch < -15) return Gesture.fist; // מסתכלים למטה = עצור
   final y = mirrored ? -yaw : yaw;
@@ -296,7 +304,7 @@ double? armAngle(Pt? shoulder, Pt? wrist) {
   return math.atan2(dx, dy);
 }
 
-/// הטיית ראש (מעלות, מ-ML Kit) → רדיאנים לדמות, מוגבל ל-±0.5.
+/// הטיית ראש (מעלות, חיובי = לצד ימין של התמונה) → רדיאנים לדמות, מוגבל ל-±0.5.
 double headTiltFromRoll(double rollDeg, {bool mirrored = true}) {
   final r = (mirrored ? -rollDeg : rollDeg) * math.pi / 180;
   return r.clamp(-0.5, 0.5).toDouble();

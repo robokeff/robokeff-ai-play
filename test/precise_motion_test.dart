@@ -19,8 +19,8 @@ void main() {
     final c = M5MotorConfig(speed: 40, wheelCm: 6, trackCm: 12);
     expect(M5Motion.driveCmCall(c, 30), startsWith('_rk_sync(1, -1, 40, 0, 573.0)'));
     expect(M5Motion.driveCmCall(c, -20), startsWith('_rk_sync(-1, 1,'));
-    expect(M5Motion.turnCall(c, 90), '_rk_turn(1, 1, 50, 180.0, 6.0)'); // מהירות הפנייה + תיקון תנופה // ימינה: שני המנועים באותו סימן (מנוגד פיזית)
-    expect(M5Motion.turnCall(c, -90), '_rk_turn(-1, -1, 50, 180.0, 6.0)');
+    expect(M5Motion.turnCall(c, 90), '_rk_turn(1, 1, 50, 180.0, 6.0, 1.91)'); // מהירות הפנייה + תיקון תנופה // ימינה: שני המנועים באותו סימן (מנוגד פיזית)
+    expect(M5Motion.turnCall(c, -90), '_rk_turn(-1, -1, 50, 180.0, 6.0, 1.91)');
     expect(M5Motion.turnCall(M5MotorConfig()..turnPower = 90, 90), startsWith('_rk_turn(1, 1, 90,')); // מהירות הפנייה מההגדרות
     expect(M5Motion.driveSecondsCall(c, 2), '_rk_sync(1, -1, 40, 100, 0)');
   });
@@ -53,7 +53,8 @@ void main() {
     expect(prog, contains('def _rk_turn('));
     expect(prog, isNot(contains('def _rk_sync(')));
     expect(prog, isNot(contains('def _rk_mdeg(')));
-    expect(prog.length, lessThan(1700)); // העלאה מהירה
+    expect(prog.length, lessThan(1900)); // העלאה מהירה
+    expect(M5Motion.turnShort(M5Motion.turnCall(c, 90)).length, lessThan(160)); // מהפנייה השנייה — כמעט מיד
     final b = Block.fromJson(Block(BlockType.motorDeg, times: 2, value: -90).toJson());
     expect((b.times, b.value), (2, -90.0));
     expect(BlockPython(c).compile([b]), contains('_rk_mdeg(2, -40, 90.0)'));

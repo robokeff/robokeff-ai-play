@@ -5,7 +5,16 @@ class CardStep {
   final RobotCommand cmd;
   final int ms;
   final double speed;
-  const CardStep(this.cmd, this.ms, [this.speed = 0.8]);
+
+  /// פנייה בזווית מדויקת ברובוט האמיתי (מעלות). null = פנייה קצרה לפי זמן (נענוע, ריקוד).
+  final int? deg;
+  const CardStep(this.cmd, this.ms, [this.speed = 0.8, this.deg]);
+
+  /// פנייה של [degrees] מעלות. במסך: הרובוט הווירטואלי מסתובב 126° בשנייה.
+  const CardStep.turn(this.cmd, int degrees)
+      : ms = degrees * 1000 ~/ 126,
+        speed = 1,
+        deg = degrees;
 }
 
 enum CardCategory { basic, sign, number, shape, animal, character }
@@ -49,22 +58,22 @@ final robotCards = <RobotCard>[
   const RobotCard('SIGN_GREEN', CardCategory.sign, 'רמזור ירוק', 'נוסע', gesture: Gesture.openHand),
   const RobotCard('SIGN_RIGHT', CardCategory.sign, 'חובה ימינה', 'פונה ימינה', gesture: Gesture.handRight),
   const RobotCard('SIGN_LEFT', CardCategory.sign, 'חובה שמאלה', 'פונה שמאלה', gesture: Gesture.handLeft),
-  const RobotCard('SIGN_UTURN', CardCategory.sign, 'פרסה', 'מסתובב חצי סיבוב', steps: [CardStep(_r, 1400)]),
+  const RobotCard('SIGN_UTURN', CardCategory.sign, 'פרסה', 'מסתובב חצי סיבוב', steps: [CardStep.turn(_r, 180)]),
   const RobotCard('SIGN_SLOW', CardCategory.sign, 'האט', 'נוסע לאט', steps: [CardStep(_f, 2000, 0.35)]),
   // מספרים: N צעדים קדימה
   for (var n = 1; n <= 5; n++)
     RobotCard('NUM_$n', CardCategory.number, 'מספר $n', '$n צעדים קדימה', steps: _repeat(const [CardStep(_f, 600), CardStep(_s, 250)], n), beep: true),
   // צורות
-  const RobotCard('SHAPE_CIRCLE', CardCategory.shape, 'עיגול', 'מסתובב סיבוב שלם', steps: [CardStep(_r, 2800)]),
-  RobotCard('SHAPE_SQUARE', CardCategory.shape, 'ריבוע', 'נוסע בריבוע', steps: _repeat(const [CardStep(_f, 900), CardStep(_r, 700)], 4)),
-  RobotCard('SHAPE_TRIANGLE', CardCategory.shape, 'משולש', 'נוסע במשולש', steps: _repeat(const [CardStep(_f, 900), CardStep(_r, 930)], 3)),
-  RobotCard('SHAPE_STAR', CardCategory.shape, 'כוכב', 'רוקד כוכב', steps: _repeat(const [CardStep(_f, 400), CardStep(_r, 950)], 5)),
+  const RobotCard('SHAPE_CIRCLE', CardCategory.shape, 'עיגול', 'מסתובב סיבוב שלם', steps: [CardStep.turn(_r, 360)]),
+  RobotCard('SHAPE_SQUARE', CardCategory.shape, 'ריבוע', 'נוסע בריבוע', steps: _repeat(const [CardStep(_f, 900), CardStep.turn(_r, 90)], 4)),
+  RobotCard('SHAPE_TRIANGLE', CardCategory.shape, 'משולש', 'נוסע במשולש', steps: _repeat(const [CardStep(_f, 900), CardStep.turn(_r, 120)], 3)),
+  RobotCard('SHAPE_STAR', CardCategory.shape, 'כוכב', 'רוקד כוכב', steps: _repeat(const [CardStep(_f, 400), CardStep(_r, 950, 0.8, 144)], 5)),
   // חיות
   RobotCard('ANIMAL_RABBIT', CardCategory.animal, 'ארנב', 'קופץ מהר קדימה', steps: _repeat(const [CardStep(_f, 300, 1), CardStep(_s, 200)], 5)),
   const RobotCard('ANIMAL_TURTLE', CardCategory.animal, 'צב', 'זוחל לאט לאט', steps: [CardStep(_f, 3000, 0.25)]),
   RobotCard('ANIMAL_SNAKE', CardCategory.animal, 'נחש', 'מתפתל בזיגזג',
       steps: _repeat(const [CardStep(_l, 300), CardStep(_f, 400), CardStep(_r, 600), CardStep(_f, 400), CardStep(_l, 300)], 2)),
-  const RobotCard('ANIMAL_CAT', CardCategory.animal, 'חתול', 'מסתובב כמו חתול שרודף אחרי הזנב', steps: [CardStep(_l, 2800, 1)]),
+  const RobotCard('ANIMAL_CAT', CardCategory.animal, 'חתול', 'מסתובב כמו חתול שרודף אחרי הזנב', steps: [CardStep.turn(_l, 360)]),
   RobotCard('ANIMAL_DOG', CardCategory.animal, 'כלב', 'מכשכש ונובח', steps: _repeat(const [CardStep(_l, 200), CardStep(_r, 200)], 4), beep: true),
   RobotCard('ANIMAL_BIRD', CardCategory.animal, 'ציפור', 'מנפנף ועף קדימה',
       steps: [..._repeat(const [CardStep(_l, 150), CardStep(_r, 150)], 3), const CardStep(_f, 1000, 1)]),
@@ -72,7 +81,7 @@ final robotCards = <RobotCard>[
   RobotCard('CHAR_ROBI', CardCategory.character, 'רובי', 'רוקד ריקוד רובוטים',
       steps: _repeat(const [CardStep(_f, 300), CardStep(_l, 500), CardStep(_r, 1000), CardStep(_l, 500)], 2), beep: true),
   RobotCard('CHAR_KEFI', CardCategory.character, 'כיפי', 'אומר שלום ומנופף', steps: _repeat(const [CardStep(_l, 250), CardStep(_r, 250)], 3), beep: true),
-  RobotCard('CHAR_ZAP', CardCategory.character, 'זאפ', 'דוהר במהירות הבזק', steps: const [CardStep(_f, 900, 1), CardStep(_r, 1400, 1)]),
+  RobotCard('CHAR_ZAP', CardCategory.character, 'זאפ', 'דוהר במהירות הבזק', steps: const [CardStep(_f, 900, 1), CardStep.turn(_r, 180)]),
   RobotCard('CHAR_LULU', CardCategory.character, 'לולו', 'מסתובבת בעיגול רחב',
       steps: _repeat(const [CardStep(_f, 350), CardStep(_r, 350)], 8)),
 ];
