@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../auth/pin_store.dart';
@@ -103,6 +104,7 @@ class _AdminScreenState extends State<AdminScreen> {
                 title: 'קוד מנהל חדש',
                 subtitle: 'הקישו 4 ספרות',
                 onComplete: (pin) async {
+                  if (isRetiredAdminPin(pin)) return const PinReply.error('הקוד הישן בוטל. בחרו קוד אחר');
                   if (first == null) {
                     first = pin;
                     return const PinReply.info('הקישו שוב לאישור');
@@ -143,25 +145,38 @@ class _AdminScreenState extends State<AdminScreen> {
           Card(
             child: ListTile(
               leading: const Icon(Icons.cloud_sync, size: 30),
-              title: Text('סנכרון בין מכשירים · קוד מוסד: ${app.cloud.org}', style: const TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: Text('${app.cloud.status.isEmpty ? 'עוד לא סונכרן' : app.cloud.status}\nכל מכשיר עם אותו קוד מוסד רואה את אותם תלמידים ואת אותו קוד מנהל.'),
+              title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('קוד מוסד', style: TextStyle(fontWeight: FontWeight.w700)),
+                FittedBox(child: Text(app.cloud.org, textDirection: TextDirection.ltr, style: TextStyle(fontWeight: FontWeight.w800, color: RK.accentText))),
+              ]),
+              subtitle: Text('${app.cloud.status.isEmpty ? 'עוד לא סונכרן' : app.cloud.status}\nהקוד סודי: מי שמקיש אותו במכשיר רואה את כל התלמידים. מחברים מכשיר חדש ב"מורה / מנהל" עם הקוד הזה.'),
               isThreeLine: true,
-              trailing: IconButton(
-                tooltip: 'סנכרון עכשיו',
-                icon: const Icon(Icons.sync),
-                onPressed: () async {
-                  await app.cloud.sync();
-                  if (mounted) setState(() {});
-                },
-              ),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(
+                  tooltip: 'העתקת קוד המוסד',
+                  icon: const Icon(Icons.copy),
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: app.cloud.org));
+                    if (mounted) _snack('קוד המוסד הועתק');
+                  },
+                ),
+                IconButton(
+                  tooltip: 'סנכרון עכשיו',
+                  icon: const Icon(Icons.sync),
+                  onPressed: () async {
+                    await app.cloud.sync();
+                    if (mounted) setState(() {});
+                  },
+                ),
+              ]),
               onTap: () async {
                 final ctl = TextEditingController(text: app.cloud.org);
                 final v = await showDialog<String>(
                   context: context,
                   builder: (c) => AlertDialog(
-                    title: const Text('קוד מוסד'),
+                    title: const Text('מעבר למוסד אחר'),
                     content: Column(mainAxisSize: MainAxisSize.min, children: [
-                      const Text('מכשירים עם אותו קוד רואים את אותם תלמידים. לבית ספר אחר — קוד אחר (לפחות 3 תווים, באנגלית או מספרים).'),
+                      const Text('קוד קיים מחבר למוסד שלו. קוד חדש פותח מוסד חדש, והתלמידים שבמכשיר הזה יועתקו אליו. לפחות 8 תווים באנגלית או מספרים, וכדאי קוד שקשה לנחש.'),
                       TextField(controller: ctl, autofocus: true, maxLength: 30),
                     ]),
                     actions: [
@@ -170,10 +185,13 @@ class _AdminScreenState extends State<AdminScreen> {
                     ],
                   ),
                 );
-                if (v != null && RegExp(r'^[a-zA-Z0-9_-]{3,30}$').hasMatch(v)) {
-                  await app.cloud.setOrg(v);
-                  if (mounted) setState(() {});
+                if (v == null || v.toLowerCase() == app.cloud.org) return;
+                if (!RegExp(r'^[a-zA-Z0-9_-]{8,30}$').hasMatch(v) || v.toLowerCase() == PinStore.legacyOrg) {
+                  _snack('הקוד לא נשמר: צריך 8 תווים לפחות, באנגלית או מספרים');
+                  return;
                 }
+                await app.cloud.setOrg(v);
+                if (mounted) setState(() {});
               },
             ),
           ),

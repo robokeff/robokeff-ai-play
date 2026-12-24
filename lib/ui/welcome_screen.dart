@@ -5,6 +5,7 @@ import '../main.dart';
 import '../share/whatsapp_share.dart';
 import '../update/updater.dart';
 import '../vision/camera_rules.dart';
+import 'link_screen.dart';
 import 'login_screen.dart';
 import 'theme.dart';
 
@@ -81,7 +82,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
               flex: 2,
               child: OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(foregroundColor: RK.text, minimumSize: const Size.fromHeight(58)),
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PinScreen(player: null))),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AdminGate())),
                 icon: const Icon(Icons.school),
                 label: const Text('מורה / מנהל'),
               ),
