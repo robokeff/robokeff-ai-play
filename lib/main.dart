@@ -13,6 +13,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'auth/pin_store.dart';
 import 'gesture_rules/gesture.dart';
 import 'm5_protocol/m5_repl.dart';
+import 'media/shared_library.dart';
 import 'robot_transport/m5_ble_controller.dart';
 import 'game_engine/actions.dart';
 import 'game_engine/rules.dart';
@@ -30,10 +31,15 @@ class AppState extends ChangeNotifier {
   Player? current;
   /// נכנסו עם קוד מנהל (רואה ומוחק תוכניות של כולם).
   bool isAdmin = false;
-  AppState(this.pins) : cloud = CloudSync(pins);
+  AppState(this.pins)
+      : cloud = CloudSync(pins),
+        shared = SharedLibrary(pins.prefs, CloudSync.publicKey);
 
   /// סנכרון תלמידים בין מכשירים (לפי קוד מוסד).
   final CloudSync cloud;
+
+  /// מנגינות וציורי לד משותפים עם האתר קליקסכיף.
+  final SharedLibrary shared;
 
   void setMapping(GestureMapping m) {
     mapping = m;
