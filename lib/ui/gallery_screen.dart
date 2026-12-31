@@ -16,6 +16,71 @@ Future<void> saveDrawings(List<LedDrawing> l) => app.pins.prefs.setString(LedDra
 List<Melody> loadMelodies() => Melody.decodeLibrary(app.pins.prefs.getString(Melody.storageKey));
 Future<void> saveMelodies(List<Melody> l) => app.pins.prefs.setString(Melody.storageKey, Melody.encodeLibrary(l));
 
+/// שמירה למאגר המשותף: שואלים את סיסמת הניהול של האתר ושומרים לכולם. true = נשמר.
+/// הסיסמה לא נשמרת בטלפון.
+Future<bool> askAndShare(BuildContext context, String name, Future<String?> Function(String password) save) async {
+  final done = await showDialog<bool>(context: context, builder: (_) => _ShareDialog(name: name, save: save));
+  return done == true;
+}
+
+class _ShareDialog extends StatefulWidget {
+  final String name;
+  final Future<String?> Function(String password) save;
+  const _ShareDialog({required this.name, required this.save});
+  @override
+  State<_ShareDialog> createState() => _ShareDialogState();
+}
+
+class _ShareDialogState extends State<_ShareDialog> {
+  final _pass = TextEditingController();
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _pass.dispose();
+    super.dispose();
+  }
+
+  Future<void> _go() async {
+    if (_busy) return;
+    if (_pass.text.isEmpty) {
+      setState(() => _error = 'חסרה סיסמת ניהול');
+      return;
+    }
+    setState(() => _busy = true);
+    final err = await widget.save(_pass.text);
+    if (!mounted) return;
+    if (err == null) {
+      Navigator.pop(context, true);
+      return;
+    }
+    setState(() {
+      _busy = false;
+      _error = err;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text('שמירת "${widget.name}" לכולם'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('יופיע אצל כולם, באפליקציה ובאתר קליקסכיף.'),
+          TextField(
+            controller: _pass,
+            obscureText: true,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(labelText: 'סיסמת הניהול של האתר', errorText: _error),
+            onSubmitted: (_) => _go(),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('ביטול')),
+          FilledButton(onPressed: _busy ? null : _go, child: const Text('שמירה לכולם')),
+        ],
+      );
+}
+
 /// הוספת בלוק לתוכנית קיימת (לא מפעיל את הרובוט).
 Future<void> addBlockToProgram(BuildContext context, Block block) async {
   final programs = loadPrograms();
@@ -37,15 +102,25 @@ Future<void> addBlockToProgram(BuildContext context, Block block) async {
   }
 }
 
-class GalleryScreen extends StatelessWidget {
+class GalleryScreen extends StatefulWidget {
   final int initialTab;
   const GalleryScreen({super.key, this.initialTab = 0});
+  @override
+  State<GalleryScreen> createState() => _GalleryScreenState();
+}
+
+class _GalleryScreenState extends State<GalleryScreen> {
+  @override
+  void initState() {
+    super.initState();
+    app.shared.refresh();
+  }
 
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
       length: 2,
-      initialIndex: initialTab,
+      initialIndex: widget.initialTab,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('גלריית ציורים ומנגינות'),
@@ -253,6 +328,15 @@ class _DrawingTabState extends State<_DrawingTab> {
           icon: const Icon(Icons.add),
           label: const Text('הוספה לתוכנית'),
         ),
+        FilledButton.tonalIcon(
+          onPressed: () async {
+            if (!px.contains(true)) { _say('הציור ריק. ציירו משהו קודם.'); return; }
+            final d = current;
+            if (await askAndShare(context, d.name, (p) => app.shared.addDrawing(p, d)) && mounted) _say('נשמר במאגר המשותף ✓');
+          },
+          icon: const Icon(Icons.public),
+          label: const Text('למאגר המשותף'),
+        ),
         TextButton.icon(
           onPressed: () {
             Clipboard.setData(ClipboardData(text: jsonEncode(current.toJson())));
@@ -303,6 +387,23 @@ class _DrawingTabState extends State<_DrawingTab> {
           ),
       ]),
       if (mine.isNotEmpty) Text('לחיצה ארוכה על ציור — מחיקה', style: TextStyle(color: RK.muted, fontSize: 12)),
+      ValueListenableBuilder(
+        valueListenable: app.shared.version,
+        builder: (_, __, ___) => app.shared.drawings.isEmpty
+            ? const SizedBox.shrink()
+            : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const SizedBox(height: 18),
+                const Text('מאגר משותף', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 8),
+                Wrap(spacing: 10, runSpacing: 10, children: [
+                  for (final d in app.shared.drawings)
+                    InkWell(
+                      onTap: () => _load(d),
+                      child: Column(children: [LedPreview(d, cell: 8), const SizedBox(height: 4), Text(d.name, style: const TextStyle(fontSize: 13))]),
+                    ),
+                ]),
+              ]),
+      ),
       const SizedBox(height: 18),
       const Text('רעיונות להתחלה', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
       const SizedBox(height: 8),
@@ -478,6 +579,16 @@ class _MelodyTabState extends State<_MelodyTab> {
           icon: const Icon(Icons.add),
           label: const Text('הוספה לתוכנית'),
         ),
+        FilledButton.tonalIcon(
+          onPressed: () async {
+            final m = current;
+            final err = m.validate();
+            if (err != null) { _say(err); return; }
+            if (await askAndShare(context, m.name, (p) => app.shared.addMelody(p, m)) && mounted) _say('נשמר במאגר המשותף ✓');
+          },
+          icon: const Icon(Icons.public),
+          label: const Text('למאגר המשותף'),
+        ),
         TextButton.icon(
           onPressed: () {
             Clipboard.setData(ClipboardData(text: jsonEncode(current.toJson())));
@@ -536,6 +647,29 @@ class _MelodyTabState extends State<_MelodyTab> {
           ),
         const SizedBox(height: 12),
       ],
+      ValueListenableBuilder(
+        valueListenable: app.shared.version,
+        builder: (_, __, ___) => app.shared.melodies.isEmpty
+            ? const SizedBox.shrink()
+            : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('מאגר משותף', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                for (final m in app.shared.melodies)
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.public),
+                      title: Text(m.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                      subtitle: Text('${m.notes.length} תווים · ${m.bpm} BPM'),
+                      onTap: () => _load(m),
+                      trailing: IconButton(
+                        tooltip: 'נגינה',
+                        icon: const Icon(Icons.play_circle_outline),
+                        onPressed: () => TonePlayer.play(m).catchError((_) {}),
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 12),
+              ]),
+      ),
       const Text('שירים מוכנים', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
       for (final m in Melody.presets)
         Card(

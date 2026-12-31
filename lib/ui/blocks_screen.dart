@@ -703,8 +703,8 @@ class _Palette extends StatelessWidget {
           group('ציורים, טקסט ומנגינות', [
             Block(BlockType.text, text: 'שלום', showSeconds: 0.4),
             Block(BlockType.text, text: 'Hello', showSeconds: 0.4),
-            for (final d in [...loadDrawingsForPalette(), ...LedDrawing.presets].take(12)) Block(BlockType.drawing, drawing: d, showSeconds: 2),
-            for (final m in [...loadMelodiesForPalette(), ...Melody.presets].take(14)) Block(BlockType.melody, melody: m),
+            for (final d in [...loadDrawingsForPalette(), ...app.shared.drawings, ...LedDrawing.presets].take(16)) Block(BlockType.drawing, drawing: d, showSeconds: 2),
+            for (final m in [...loadMelodiesForPalette(), ...app.shared.melodies, ...Melody.presets].take(20)) Block(BlockType.melody, melody: m),
           ]),
           group('חיישנים', [
             Block(BlockType.ifSensor, sensor: SensorKind.distance, cmp: Cmp.less, value: 15),
